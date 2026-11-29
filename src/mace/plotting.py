@@ -151,7 +151,7 @@ def plot_n(model1D, modeltype, n, n_hat, specs, step=False):
 
 def plot_hairs(model:MACE, meta:Meta, test_path:str|Path, nb_evol:int, 
                specs:list[str]=['CO', 'H2O', 'OH', 'C2H2', 'C2H', 'CH3C5NH+', 'C10H2+'], 
-               interval:int=1):
+               interval:int=1, **kwargs):
     '''
     ZEvolves model for nb_evol steps on the test data at test_path. 
 
@@ -195,7 +195,8 @@ def plot_hairs(model:MACE, meta:Meta, test_path:str|Path, nb_evol:int,
 
 
 def plot_identity(model:MACE, meta:Meta, test_path:str|Path, 
-                 specs:list[str]=['CO', 'H2O', 'OH', 'C2H2', 'C2H', 'CH3C5NH+', 'C10H2+']):
+                 specs:list[str]=['CO', 'H2O', 'OH', 'C2H2', 'C2H', 'CH3C5NH+', 'C10H2+'],
+                 **kwargs):
     '''
     Plots the autoencoded forms of the given specs. 
     
@@ -203,8 +204,10 @@ def plot_identity(model:MACE, meta:Meta, test_path:str|Path,
     '''
     specs_dict = utils.get_specs(meta.data_type)
 
-    # Not ds.get_test_data: we need the dataset object to denormalise p
-    data    = ds.get_type_class(meta.data_type, ds.DATA_CLASSES)(meta=meta, train=False)
+    if "data_type" in kwargs: data_type = kwargs["data_type"]
+    else: data_type = meta.data_type
+        
+    data    = ds.get_type_class(data_type, ds.DATA_CLASSES)(meta=meta, train=False)
     model1D = data.load_model(test_path)
     n, p, _ = data.preprocess(model1D)
     r  = model1D.radius
@@ -249,11 +252,11 @@ def plot_identity(model:MACE, meta:Meta, test_path:str|Path,
 
 def diagnose(model:MACE, meta:Meta, test_path:str|Path, nb_evol:int, 
              specs:list[str]=['CO', 'H2O', 'OH', 'C2H2', 'C2H', 'CH3C5NH+', 'C10H2+'], 
-             interval:int=1):
+             interval:int=1, **kwargs):
     # Ensure model folder exists
     if not hasattr(meta, 'path'):
         print("Model does not have a directory! Use meta.makeMeta('path'). Defaulting to /temp")
-        meta.makeMeta('/temp') #TODO: implement os.cwd
+        meta.makeMeta(Path(os.getcwd())/'temp')
 
     # Bigplot
     model1D, (n, p, dt), info = ds.get_test_data(test_path, meta)
@@ -268,11 +271,11 @@ def diagnose(model:MACE, meta:Meta, test_path:str|Path, nb_evol:int,
     plt.show()
 
     # HAIRPLOT
-    fig, axes = plot_hairs(model, meta, test_path, nb_evol, specs, interval)
+    fig, axes = plot_hairs(model, meta, test_path, nb_evol, specs, interval, kwargs=kwargs)
     fig.savefig(os.path.join(meta.path,'figs/hairs.png'))
     plt.show()
 
     # IDENTITY PLOT
-    fig, axes = plot_identity(model, meta, test_path, specs)
+    fig, axes = plot_identity(model, meta, test_path, specs, kwargs=kwargs)
     fig.savefig(os.path.join(meta.path,'figs/identity.png'))
     plt.show()

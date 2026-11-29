@@ -20,9 +20,9 @@ Contains:
 
 Version 2.1
 
-TODO: Why are we preprocessing on iterations???
-TODO: Convert to binary storage
+TODO: Read from binary storage
 TODO: Shuffle buffer for faster loading and mixing
+TODO: Check if ξ can enter linearly for better scaling
 '''
 # Navigation
 import json
@@ -40,7 +40,9 @@ import src.mace.utils as utils
 from src.mace.meta import Meta
 
 # Typechecker
+from typing import Any
 type N_P_DT = tuple[torch.Tensor, torch.Tensor, torch.Tensor]
+type array64 = np.ndarray[Any, np.dtype[np.float64]]
 
 specs_dict = utils.get_specs()
 
@@ -72,7 +74,7 @@ class ChemModel:
     def get_name(self):    return self.name
     def get_dt(self):      return self.time[1:] - self.time[:-1]
 
-    def split_in_0D(self):
+    def split_in_0D(self) -> tuple[array64, array64, array64]:
         '''
         Split the 1D model in 0D models (just a collection of separate points)
         '''
@@ -410,12 +412,21 @@ class PhantomData(ChemData):
     '''
     def find_paths(self, loc, meta):
         # atleast_1d to ensure path is an array (loadtxt returns an array scalar (0D array) if only one path) 
-        dirs = np.atleast_1d(np.loadtxt(loc + 'data/' + meta.paths, dtype=str))
-        return np.array([os.path.join(d, f) for d in dirs for f in sorted(os.listdir(d))])
+        ## entries are .chem files or directories of them
+        entries = [Path(e) for e in np.atleast_1d(np.loadtxt(loc + 'data/' + meta.paths, dtype=str))]
+        return np.array([str(f) for e in entries for f in (sorted(PhantomMod.discover(e)) if e.is_dir() else [e])])
     
     def load_model(self, path):
         if self.verbose: print('Loading phantom+krome model from:', path)
         return PhantomMod(path)
+
+### ----------------------- Binary models ----------------------- ###
+
+class BinaryMod(ChemModel):
+    pass
+
+class BinaryData(ChemData):
+    pass
 
 ## ---------------------- common functions ---------------------- ###
 
@@ -517,7 +528,17 @@ def get_phys(p_transf, dataset):
 
     return p
 
-def dir_size(dir:Path):
+def clip_input(n:array64, p:array64) -> tuple[array64, array64]:
+    '''
+    Bind n and p.
+    '''
+    n = np.clip(n, 1e-20, None)
+    p = np.clip(p, 1e-100, None)
+    return n, p
+
+### ----------------- Binary cache construction ----------------- ###
+
+def dir_size(dir:Path) -> int:
     '''
     Returns size of dir.
     '''
@@ -526,14 +547,26 @@ def dir_size(dir:Path):
         size+=os.stat(ele).st_size
     return size
 
-
-def update_cache_meta(meta, n, p, dt, dir):
+def update_cache_meta(meta:dict, n:array64, p:array64, dt:array64, dir:Path):
     '''
     Updates metadata with file bounds and data size.
     '''
-    meta['max'] = np.maximum(meta['max'], [n.max(), p.max(), dt.max()]).tolist()
-    meta['min'] = np.minimum(meta["min"], [n.min(), p.min(), dt.min()]).tolist()
-    meta['data_sizes'][dir.name] = dir_size(dir)
+    n, p = clip_input(n, p)
+
+    if "n" not in meta["max"].keys(): meta["max"]["n"] = np.log10(np.nanmax(n))
+    else:                             meta["max"]["n"] = np.fmax(meta["max"]["n"], np.log10(np.nanmax(n)))
+    if "n" not in meta["min"].keys(): meta["min"]["n"] = np.log10(np.nanmin(n))
+    else:                             meta["min"]["n"] = np.fmin(meta["min"]["n"], np.log10(np.nanmin(n)))
+
+    if "p" not in meta["max"].keys(): meta["max"]["p"] = np.log10(np.nanmax(p, axis=0))
+    else:                             meta["max"]["p"] = np.maximum(meta["max"]["p"], np.log10(np.nanmax(p, axis=0))) 
+    if "p" not in meta["min"].keys(): meta["min"]["p"] = np.log10(np.nanmin(p, axis=0))
+    else:                             meta["min"]["p"] = np.minimum(meta["min"]["p"], np.log10(np.nanmin(p, axis=0)))
+
+    if "dt" not in meta["max"].keys(): meta["max"]["dt"] = np.nanmax(dt)
+    else:                              meta["max"]["dt"] = np.maximum(meta["max"]["dt"], np.nanmax(dt))
+    
+    meta["data_sizes"][dir.name] = (dir_size(dir), n.shape[0])
 
 def save_model_as_binary(model:ChemModel, dst:Path, meta:dict):
     '''
@@ -561,27 +594,29 @@ def copy_binary_from_binary(src:Path, dst:Path, meta:dict):
     update_cache_meta(meta, n, p, dt, dst)
 
 def make_binary_cache(path:str|Path, data_type:str, 
-                      force:bool=False, safe:bool=False, verbose:bool=True) -> tuple[Path, dict]:
+                      force:bool=False, safe:bool=False, verbose:bool=True
+                      ) -> tuple[Path, dict]:
     '''
-    Goes over every model within path/ and converts it to a binary file. Stores the binary files in path/../../cache/.
+    Goes over every model within path/ and converts it to a binary file. Stores the binary files in %CWD/cache/.
     
-    If force is false, tries to find old cached models and reuses them.
-    
-    - path:         Path to model set. Example: MACE/data/train/ caches to MACE/cache/train/
-    - data_type:    '1DCSE' or 'Phantom'
-    - force:        Force full cache reconstruction
-    - safe:         Abort if a file fails
+    - path:         Path to model set. Example: MACE/data/train/.
+    - data_type:    '1DCSE' or 'Phantom'.
+    - force:        Force full cache reconstruction. =False tries to re-use old cached models.
+    - safe:         Abort if a file fails.
     - verbose:      Complain. A lot.
 
     Returns:
-    - cache:        Cache path
-    - meta:         Data boundaries and model sizes
+    - cache:        Cache path.
+    - meta:         Data boundaries and model sizes.
+
+    @Claude handling json support and review
     '''
     # Cache metadata (boundarie, namess and file sizes)
-    meta = {}
-    meta["max"] = [0,0,0], 
-    meta["min"] = [np.inf, np.inf, np.inf]
-    meta["data_sizes"] = {}
+    meta = {
+        "max": {},
+        "min": {"dt":0.},
+        "data_sizes": {},
+    }
 
     # Final destination
     path=Path(path)
@@ -594,7 +629,6 @@ def make_binary_cache(path:str|Path, data_type:str,
     if cache.is_dir() and not force:
         existing = {m.name for m in cache.iterdir() if m.is_dir()}
         if verbose: print(f'Binary cache already exists at {cache}, force=True for clean cache.')
-    print(existing)
 
     # Staging storage
     tmp = cache.parent/f'{cache.name}.tmp'
@@ -625,11 +659,20 @@ def make_binary_cache(path:str|Path, data_type:str,
 
             # Delete partial conversion and log
             shutil.rmtree(tmp/name, ignore_errors=True)
-            if verbose: print(f"Failed converting {name} with exit code {err}")
+            if verbose: print(f"Failed converting {name} with exit code '{err}'")
             if safe:
                 # Undo whole operation and abort
                 shutil.rmtree(tmp, ignore_errors=True)
                 raise RuntimeError(f'Failed on {path}') from err
+
+    # Add metadata to cache (data.json)
+    def _jsonable(o):
+        if isinstance(o, np.ndarray): return o.tolist()
+        if isinstance(o, np.generic): return o.item()
+        raise TypeError
+    data_json = json.dumps(meta, indent=4, default=_jsonable)
+    with open(tmp/'cache.json', "w") as outfile:
+        outfile.write(data_json)
 
     # Remove cache
     if cache.is_dir():
@@ -639,10 +682,5 @@ def make_binary_cache(path:str|Path, data_type:str,
 
     # Rename cache.tmp to cache
     tmp.rename(cache)
-
-    # Add metadata to cache
-    json_object = json.dumps(meta, indent=4)
-    with open(cache/'cache.json', "w") as outfile:
-        outfile.write(json_object)
 
     return cache, meta
