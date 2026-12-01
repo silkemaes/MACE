@@ -21,6 +21,7 @@
 !requirements.txt
 !routine_v2.ipynb
 !routine_pout.ipynb
+!run_pout.py
 !train.py
 !test.py
 
