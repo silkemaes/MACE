@@ -166,7 +166,7 @@ def plot_hairs(model:MACE, meta:Meta, test_path:str|Path, nb_evol:int,
 
     # Make hairs
     with torch.no_grad():
-        hairs, status = model.rollout(n0[::interval], # Slice with step
+        hairs, _, status = model.rollout(n0[::interval], # Slice with step
                                          p_seq[::interval], 
                                          dt_seq[::interval])
         
@@ -250,6 +250,24 @@ def plot_identity(model:MACE, meta:Meta, test_path:str|Path,
 
 
 
+def plot_latentdyn(model:MACE, meta:Meta, test_path:str|Path, **kwargs):
+    '''
+    Shows latent trajectories for a full rollout, alongside "true" latent trajectories
+    
+    Please work :(
+    '''
+    model1D, (n, p, dt), info = ds.get_test_data(test_path, meta)
+    r  = model1D.radius
+
+    
+    # Make hairs
+    with torch.no_grad():
+        
+    pass
+
+
+
+
 def diagnose(model:MACE, meta:Meta, test_path:str|Path, nb_evol:int, 
              specs:list[str]=['CO', 'H2O', 'OH', 'C2H2', 'C2H', 'CH3C5NH+', 'C10H2+'], 
              interval:int=1, **kwargs):
@@ -261,11 +279,11 @@ def diagnose(model:MACE, meta:Meta, test_path:str|Path, nb_evol:int,
     # Bigplot
     model1D, (n, p, dt), info = ds.get_test_data(test_path, meta)
     with torch.no_grad():
-        n_hat, status = model.rollout(n[0:1], p[None], dt[None])
+        n_hat, _, status = model.rollout(n[0:1], p[None], dt[None])
     n_evol = torch.cat((n[0:1], n_hat[0]), dim=0)      ## (N, 468)
     n_real = ds.get_n(n)
     n_evol = ds.get_n(n_evol)
-    fig, axes = plot_n(model1D, '1DCSE', n_real, n_evol, specs=specs, step=False)
+    fig, axes = plot_n(model1D, meta.data_type, n_real, n_evol, specs=specs, step=False)
     fig.suptitle(f'MACE v2, {test_path}', y=1.0)
     fig.savefig(os.path.join(meta.path,'figs/preds.png'))
     plt.show()

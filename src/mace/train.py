@@ -85,7 +85,7 @@ def run_epoch(model:MACE,
             windowBatches = torch.randperm(M, device=device) # train: mix windows
 
         for m in windowBatches.split(batch_size or M):
-            n_e_hat, status = model.rollout(n0[m], p_seq[m], dt_seq[m])
+            n_e_hat, _, status = model.rollout(n0[m], p_seq[m], dt_seq[m])
 
             loss_value, _ = loss(n_e=n_e[m], 
                             n_e_hat=n_e_hat, 

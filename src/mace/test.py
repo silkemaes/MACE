@@ -67,7 +67,7 @@ def testModel(model:mace.MACE, loader:DataLoader[N_P_DT]
             dt_seq = dt[None]
             n_e = n[1:][None]
             tic=time()
-            n_e_hat,_ = model.rollout(n0, p_seq, dt_seq)
+            n_e_hat, _, _ = model.rollout(n0, p_seq, dt_seq)
             times['evol'].append(time()-tic)
             _,err_evol = utils.error(ds.get_n(n_e[0]), ds.get_n(n_e_hat[0]))
             errors['evol'].append(float(err_evol))

@@ -151,7 +151,8 @@ class MACE(nn.Module):
         solution = self._solver.solve(problem, term=self._term)
         return solution.ys[:, -1], solution.status
 
-    def forward(self, n0:torch.Tensor, p:torch.Tensor, dt:torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    def forward(self, n0:torch.Tensor, p:torch.Tensor, dt:torch.Tensor
+                ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         '''
         Evolves n0 over a timestep dt using physical state p.
         
@@ -169,7 +170,8 @@ class MACE(nn.Module):
         n1, _ = self.decode(z1)
         return n1, z1, status
 
-    def rollout(self, n0:torch.Tensor, p_seq:torch.Tensor, dt_seq:torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    def rollout(self, n0:torch.Tensor, p_seq:torch.Tensor, dt_seq:torch.Tensor
+                ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         '''
         Repeatedly evolves a starting state n0 
         over a timestep dt, injecting p at every step e.
@@ -180,14 +182,16 @@ class MACE(nn.Module):
 
         Returns
         - n_e_hat:(B, e, n_dim) predicted real states after each step
+        - z_e_hat:(B, e, z_dim) predicted latent states after each step
         - status: (B, e)        torchode status codes (0 = success, see torchode.status_codes.Status)
         '''
-        n, n_e_hat, status = n0, [], []
+        n, n_e_hat, z_e_hat, status = n0, [], [], []
         for i in range(p_seq.shape[1]):
-            n, _, s = self(n, p_seq[:, i], dt_seq[:, i])
+            n, z, s = self(n, p_seq[:, i], dt_seq[:, i])
             n_e_hat.append(n)
+            z_e_hat.append(z)
             status.append(s)
-        return torch.stack(n_e_hat, dim=1), torch.stack(status, dim=1)
+        return torch.stack(n_e_hat, dim=1), torch.stack(z_e_hat, dim=1), torch.stack(status, dim=1)
 
     def freeze(self, encoder:bool=False, decoder:bool=False, g:bool=False):
         '''
