@@ -23,6 +23,8 @@ Version 2.1
 TODO: Read from binary storage
 TODO: Shuffle buffer for faster loading and mixing
 TODO: Check if ξ can enter linearly for better scaling
+TODO: Finding minmax and paths through Path.cwd is extremely fragile. Perhaps add to input file with default fallback to cwd?
+TODO: Check n_max is consistent for other data
 '''
 # Navigation
 import json
@@ -54,14 +56,15 @@ class ChemModel:
     For a new type of model, define a new subclass with its own loading method.
     '''
     time: np.ndarray
+    radius: np.ndarray
     dens: np.ndarray
     temp: np.ndarray
     xi: np.ndarray
     Av: np.ndarray
     n: np.ndarray
-    path: str
+    path: str|Path
     name: str
-    def __init__(self, path:str|Path): raise NotImplementedError("Subclass ChemModel")
+    def __init__(self, path:Path): raise NotImplementedError("Subclass ChemModel")
     def __len__(self):     return len(self.time)
     def get_time(self):    return self.time
     def get_phys(self):    return self.dens, self.temp, self.xi, self.Av
@@ -98,11 +101,11 @@ class ChemModel:
         '''
         raise NotImplementedError("Subclass ChemModel")
 
-
 class ChemData(Dataset):
-    ''' basic class to initialise the dataset for PyTorch.
-        subclasses for each type of datasets are defined after this class.
-        For each new dataset subclass, define how it loads data using load_model(self, path)
+    ''' 
+    basic class to initialise the dataset for PyTorch.
+    subclasses for each type of datasets are defined after this class.
+    For each new dataset subclass, define how it loads data using load_model(self, path)
     '''
     def __init__(self, meta, train=True, cutoff=1e-20, verbose=True):
         '''
@@ -128,14 +131,14 @@ class ChemData(Dataset):
                 --> self.mins, self.maxs
         '''
         print('> Train state:', train)
-        loc = str(Path().cwd()) + '/'
+        loc = Path().cwd()
         self.cutoff, self.train = cutoff, train
 
         # grab paths listed in data file
         paths = self.find_paths(loc, meta)
         print('Paths found:', len(paths))
         self._split_paths(paths, meta)
-        self.set_minmax(meta, loc+'data/'+ meta.minmax)
+        self.set_minmax(meta, loc/'data/'/meta.minmax)
 
         self.verbose = verbose
         
@@ -161,17 +164,24 @@ class ChemData(Dataset):
         self.testpath = paths[test_idx]
         print('Test paths:', len(self.testpath))
 
-    def set_minmax(self, meta, file):
+    def set_minmax(self, meta:Meta, file):
         '''
-        Set min and max values for normalisation
+        Set min and max values for normalisation in logscale.
         '''
         ## These values are the results from a search through the full dataset; see 'minmax.json' file
         with open(file, 'r') as f:
             mm = json.load(f)
         y = 1.e-100  ## xi and Av can contain zeros
         self.dt_max, self.dt_fract = mm['dt_max'], meta.dt_fract
+
         self.n_min = np.log10(self.cutoff)
-        self.n_max = np.log10(0.85e-1)  ## initial abundance He
+        self.n_max = np.log10(0.85e-1)  ## initial abundance He TODO: check that this holds for other data
+
+        self.p_min = np.array([np.log10(mm['dens_min']), np.log10(mm['temp_min']),
+                            np.log10(y + mm['delta_min']), np.log10(y + mm['Av_min'])])
+        self.p_max = np.array([np.log10(mm['dens_max']), np.log10(mm['temp_max']),
+                            np.log10(y + mm['delta_max']), np.log10(y + mm['Av_max'])])
+        
         self.mins = np.array([np.log10(mm['dens_min']), np.log10(mm['temp_min']),
                             np.log10(y + mm['delta_min']), np.log10(y + mm['Av_min']),
                             self.n_min, self.dt_fract])
@@ -179,7 +189,7 @@ class ChemData(Dataset):
                             np.log10(y + mm['delta_max']), np.log10(y + mm['Av_max']),
                             self.n_max, self.dt_max])
     
-    def preprocess(self, mod):
+    def preprocess(self, mod:ChemModel) -> N_P_DT:
         '''
         Preprocess data in model: clip to cutoff value, log10, then normalise
         '''
@@ -195,15 +205,15 @@ class ChemData(Dataset):
         return (torch.from_numpy(n_transf), torch.from_numpy(p_transf),
                 torch.from_numpy(delta_t_transf))
     
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self.path)
 
-    def __getitem__(self, idx):
-        return self.preprocess(self.load_model(self.path[idx])) # TODO: This needs to go. Like. Wow.
+    def __getitem__(self, idx:int) -> N_P_DT:
+        return self.preprocess(self.load_model(self.path[idx])) # I have made my peace with it. 
 
-    def load_model(self, path): raise NotImplementedError('load_model not implemented in Data subclass')
+    def load_model(self, path:Path) -> ChemModel: raise NotImplementedError('load_model not implemented in Data subclass')
 
-    def find_paths(self, loc, meta): raise NotImplementedError('find_paths not implemented in Data subclass')
+    def find_paths(self, loc:Path, meta:Meta) -> np.ndarray: raise NotImplementedError('find_paths not implemented in Data subclass')
 
 ### ----------------------- 1D CSE models ----------------------- ###
 
@@ -211,11 +221,11 @@ class CseData(ChemData):
     '''
     1D CSE models
     '''
-    def find_paths(self, loc, meta):
+    def find_paths(self, loc:Path, meta:Meta):
         # atleast_1d to ensure path is an array (loadtxt returns an array scalar (0D array) if only one path) 
-        return np.atleast_1d(np.loadtxt(loc + 'data/' + meta.paths, dtype=str))
+        return np.atleast_1d(np.loadtxt(loc/'data'/meta.paths, dtype=str))
     
-    def load_model(self, path):
+    def load_model(self, path:Path):
         if self.verbose: print('Loading 1D CSE model from', path)
         return CseMod(path)
 
@@ -225,7 +235,7 @@ class CseMod(ChemModel):
     For more info on this model, see https://github.com/MarieVdS/rate22_cse_code.
     '''
 
-    def __init__(self, path):
+    def __init__(self, path:Path):
         '''
         Load the 1D CSE model, given a path.
 
@@ -354,7 +364,7 @@ class PhantomMod(ChemModel):
     One output file contains physical parameters and abundances for one particle at all time steps.
     '''
 
-    def __init__(self, path):
+    def __init__(self, path:Path):
         '''
         Load the phantom model, given a path.
 
@@ -405,33 +415,114 @@ class PhantomMod(ChemModel):
         '''
         return [d_ for d_ in path.iterdir() if d_.suffix == '.chem' and d_.is_file()]
 
-
 class PhantomData(ChemData):
     '''
     Class to initialise train with data from phantom+Krome models split in 0D models.
     '''
-    def find_paths(self, loc, meta):
+    def find_paths(self, loc:Path, meta:Meta) -> np.ndarray:
         # atleast_1d to ensure path is an array (loadtxt returns an array scalar (0D array) if only one path) 
         ## entries are .chem files or directories of them
-        entries = [Path(e) for e in np.atleast_1d(np.loadtxt(loc + 'data/' + meta.paths, dtype=str))]
+        entries = [Path(e) for e in np.atleast_1d(np.loadtxt(loc/'data/'/meta.paths, dtype=str))]
         return np.array([str(f) for e in entries for f in (sorted(PhantomMod.discover(e)) if e.is_dir() else [e])])
     
-    def load_model(self, path):
+    def load_model(self, path:Path) -> PhantomMod:
         if self.verbose: print('Loading phantom+krome model from:', path)
         return PhantomMod(path)
 
 ### ----------------------- Binary models ----------------------- ###
 
 class BinaryMod(ChemModel):
-    pass
+    '''
+    Binary model, loaded from cache. Significantly less bloated than ChemModel.
 
+    - path:     C:/path/to/cache/datapoint
+    '''
+    time: None
+    radius: None
+    dens: None
+    temp: None
+    xi: None
+    Av: None
+    n: np.ndarray
+    path: str|Path
+    name: str
+
+    def __init__(self, path:str|Path):
+        path = Path(path)
+        self.path = path
+        self.name = path.name
+
+        self.dt = np.load(path/'dt.npy')
+        self.p = np.load(path/'p.npy')
+        self.n = np.load(path/'n.npy')
+
+    def __len__(self):     return len(self.n)
+    def get_time(self):    raise NotImplementedError("Variable not stored in cache.")
+    def get_phys(self):    raise NotImplementedError("Variable not stored in cache.")
+    def get_dens(self):    raise NotImplementedError("Variable not stored in cache.")
+    def get_temp(self):    raise NotImplementedError("Variable not stored in cache.")
+    def get_Av(self):      raise NotImplementedError("Variable not stored in cache.")
+    def get_xi(self):      raise NotImplementedError("Variable not stored in cache.")
+    def get_dt(self):      return self.dt
+
+    def split_in_0D(self) -> tuple[array64, array64, array64]:
+        return self.dt, self.n, self.p
+
+    @staticmethod
+    def discover(path:Path) -> list[str]:
+        if not (path/'cache.json').is_file(): raise FileNotFoundError(f'Not a binary cache: {path}') # Real recognizes real
+        with open(path/'cache.json') as f:
+            cache = json.load(f)
+        names = cache['data_sizes'].keys()    
+        return list(names)
+        
 class BinaryData(ChemData):
-    pass
+    '''
+    Load cached data from binary format. Very cool.
+
+    - cache_dir:    Cache location (default MACE/cache/dataset/)
+    - meta:         Metadata
+    - train:        For training or validation purposes
+    - verbose:      Print update status and such
+
+    NOTE: currently, BinaryData goes over all found caches in cache_dir. 
+    meta.paths is thus not used, and subsetting is impossible. Sorry!
+    '''
+    def __init__(self, cache_dir:str|Path, meta:Meta, train:bool=True, verbose:bool=True):
+        # Defaults
+        self.cutoff, self.train, self.verbose = 1e-20, train, verbose
+        # Find all cached models
+        cache_dir = Path(cache_dir)
+        names = sorted(BinaryMod.discover(cache_dir))
+        paths = np.array([str(cache_dir/n) for n in names])
+        if self.verbose: print('Paths found:', len(paths))
+        # Train|Valid|Test
+        self._split_paths(paths, meta)
+        # Cache metadata
+        with open(cache_dir/'cache.json') as f:
+            self.cache_meta = json.load(f)
+        # Min-Max
+        loc = Path().cwd()
+        self.set_minmax(meta, loc/'data/'/meta.minmax) # TODO: still fragile :/
+
+    def preprocess(self, mod:BinaryMod) -> N_P_DT:
+        dt, n, p = mod.split_in_0D()
+        n, p = clip_input(n, p)
+
+        dt_scaled = dt / self.dt_max * self.dt_fract
+        n_scaled = utils.normalise(np.log10(n), self.n_min, self.n_max)
+        p_scaled = utils.normalise(np.log10(p), self.p_min, self.p_max)
+
+        return (torch.from_numpy(n_scaled), torch.from_numpy(p_scaled), torch.from_numpy(dt_scaled))
+        
+    def load_model(self, path:Path) -> BinaryMod:
+        if self.verbose: print('Loading binary cache model from:', path)
+        return BinaryMod(path)
 
 ## ---------------------- common functions ---------------------- ###
 
-DATA_CLASSES:dict[str,type[ChemData]] = {'1DCSE': CseData,'Phantom': PhantomData}
-MODEL_CLASSES:dict[str,type[ChemModel]] = {'1DCSE': CseMod,'Phantom': PhantomMod}
+DATA_CLASSES:dict[str,type[ChemData]] = {'1DCSE': CseData,'Phantom': PhantomData, 'Binary': BinaryData}
+MODEL_CLASSES:dict[str,type[ChemModel]] = {'1DCSE': CseMod,'Phantom': PhantomMod, 'Binary': BinaryMod}
 
 def get_type_class[T](type_: str, classes: dict[str, type[T]]) -> type[T]:
     if type_ not in classes:
@@ -456,6 +547,9 @@ def get_data(meta:Meta, batch_size:int, kwargs:dict, verbose:bool=True
 
     kwargs = {'num_workers': 1, 'pin_memory': True} for the DataLoader        
     '''
+    if meta.data_type == 'Binary': raise NotImplementedError(
+        'For now, binaries must be loaded as get_binary_cache(). Working on it!')
+
     data_class = get_type_class(meta.data_type, DATA_CLASSES)
     train = data_class(meta=meta,
                        train=True,
@@ -530,7 +624,7 @@ def get_phys(p_transf, dataset):
 
 def clip_input(n:array64, p:array64) -> tuple[array64, array64]:
     '''
-    Bind n and p.
+    Bind n and p (in real scales).
     '''
     n = np.clip(n, 1e-20, None)
     p = np.clip(p, 1e-100, None)
@@ -684,3 +778,43 @@ def make_binary_cache(path:str|Path, data_type:str,
     tmp.rename(cache)
 
     return cache, meta
+
+def get_binary_cache(cache_dir:str|Path, meta:Meta, batch_size:int, kwargs:dict, verbose:bool=True
+             ) -> tuple[ChemData, ChemData, DataLoader[N_P_DT], DataLoader[N_P_DT]]:
+    '''
+    Direct copy of get_data() with extra arg 'cache_dir'. 
+    
+    Will be removed as soon as possible. 
+
+    - cache_dir:    Location of cache.
+    '''
+    train = BinaryData(cache_dir=cache_dir,
+                       meta=meta,
+                       train=True,
+                       verbose=verbose
+                       )
+    valid = BinaryData(cache_dir=cache_dir,
+                       meta=meta,
+                       train=False,
+                       verbose=verbose
+                       )
+
+    print('Dataset:')
+    print('------------------------------')
+    print('  total # of samples:', len(train) + len(valid))
+    print('#   training samples:', len(train))
+    print('# validation samples:', len(valid))
+    print('               ratio:',
+          np.round(len(valid) / (len(train) + len(valid)), 2))
+    print('     #  test samples:', len(train.testpath))
+
+    data_loader = DataLoader(dataset=train,
+                             batch_size=batch_size,
+                             shuffle=True,
+                             **kwargs)
+    valid_loader = DataLoader(dataset=valid,
+                             batch_size=1,
+                             shuffle=False,
+                             **kwargs)
+
+    return train, valid, data_loader, valid_loader
