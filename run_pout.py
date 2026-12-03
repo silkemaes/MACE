@@ -199,7 +199,7 @@ def main():
 
     ## data, parsed once
     tic = time()
-    traindata, validdata, _, _ = ds.get_data(meta=meta, batch_size=1, kwargs={'num_workers': 0}, verbose=False)
+    traindata, validdata, _, _ = ds.get_data(meta=meta, batch_size=1, kwargs={'num_workers': 4}, verbose=False)
     train_loader = MemoryLoader(traindata, shuffle=True)
     valid_loader = MemoryLoader(validdata, shuffle=False)
     print(f'Loaded {len(train_loader)} train / {len(valid_loader)} valid models in {time()-tic:.0f} s', flush=True)

@@ -254,16 +254,26 @@ def plot_latentdyn(model:MACE, meta:Meta, test_path:str|Path, **kwargs):
     '''
     Shows latent trajectories for a full rollout, alongside "true" latent trajectories
     
-    Please work :(
+    As it stands, this is very ooga-booga; the real and predicted quantities might be an index off (?) but it works :D
     '''
     model1D, (n, p, dt), info = ds.get_test_data(test_path, meta)
     r  = model1D.radius
-
+    z = model.encode(n[:-1], p)
     
-    # Make hairs
     with torch.no_grad():
-        
-    pass
+        _, z_hat, status = model.rollout(n[0:1], p[None], dt[None])
+        z_evol = torch.cat((z[0:1], z_hat[0]), dim=0)
+        print(z_evol.shape)
+
+        n_figs = meta.z_dim
+        fig, axes = plt.subplots(n_figs, figsize=(8, 2*n_figs), sharex=True ,squeeze=False, layout='constrained')
+        for i, ax in enumerate(axes.ravel()):
+            line, = ax.semilogx(r, z_evol[:, i], ls='-', lw=1)
+            ax.plot(r[:-1], z[:, i], '--', lw=1, color=line.get_color())
+            ax.set_ylim(-1.1,1.1)
+            ax.set_ylabel(fr"$z_{i}$")
+
+    return fig, axes
 
 
 
