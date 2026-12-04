@@ -14,6 +14,7 @@ from torch.optim.lr_scheduler import LRScheduler
 from src.mace.mace          import MACE
 from src.mace.loss          import Loss
 from src.mace.dataset       import ChemData
+import warnings
 type N_P_DT = tuple[torch.Tensor, torch.Tensor, torch.Tensor]
 
 
@@ -86,6 +87,10 @@ def run_epoch(model:MACE,
 
         for m in windowBatches.split(batch_size or M):
             n_e_hat, _, status = model.rollout(n0[m], p_seq[m], dt_seq[m])
+
+            if status.sum() > 0: # If the ODE solve fails, the gradient breaks.
+                warnings.warn(f'ODE solver failed with status {status}. Skipping window.', RuntimeWarning)
+                continue # So we simply forget about it and move on :D
 
             loss_value, _ = loss(n_e=n_e[m], 
                             n_e_hat=n_e_hat, 
