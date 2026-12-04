@@ -26,7 +26,8 @@ dt_fracts = {4:0.296, 5:0.269, 8:0.221, 10:0.175, 12:0.146, 16:0.117,
 loss_weight_defaults = {
     'idn': 1,
     'abs': 1,
-    'pidn': .3
+    'pidn': .3,
+    'grd': 1 # UNTESTED!!
 }
 
 class Meta():
@@ -103,7 +104,8 @@ class Meta():
         self.file = self.meta.get('inputfile')
 
         self.path = Path(path)
-        self.inputfile = self.meta | self.meta.get('lossweights', {})
+        self.inputfile = self.meta | {
+            f'{s}_{l}': w for s in ('ae', 'ode', 'joint') for l, w in self.meta.get(f'{s}_losswgts', {}).items()}
         self.setMeta()
 
     def setMeta(self):
@@ -118,9 +120,10 @@ class Meta():
         self.p_out      = str(self._opt('p_out', False)).lower() in ('true','1')
         self.atol       = float(self._opt('atol', 1e-5))
         self.rtol       = float(self._opt('rtol', 1e-2))
+        self.odevar     = float(self._opt('odevar', 5e-3))
 
         ## TRAINING PARAMS
-        self.stages      = str(self._req('stages')).lower().split('_')
+        self.stages      = str(self._opt('stages', [])).lower().split('_')
         self.paths       = str(self._opt('paths', 'paths_example.txt'))
         self.minmax      = str(self._opt('minmax', 'minmax_1D.json'))
         self.data_type   = str(self._opt('data_type', '1DCSE'))
@@ -136,7 +139,7 @@ class Meta():
             self.ae_epochs   = int(self._opt('ae_epochs', 300))
             self.ae_batch    = int(self._opt('ae_batch', 64))
             self.ae_losstype = str(self._opt('ae_losstype', 'idn_pidn')).lower()
-            self.ae_losswgts = self._lossweight(self.ae_losstype)
+            self.ae_losswgts = self._lossweight('ae', self.ae_losstype)
         # ODE TRAINING
         if 'ode' in self.stages:
             self.ode_evol     = int(self._req('ode_evol'))
@@ -144,8 +147,9 @@ class Meta():
             self.ode_lr_decay = float(self._opt('ode_lr_decay', 1))
             self.ode_epochs   = int(self._opt('ode_epochs', 1))
             self.ode_batch    = int(self._opt('ode_batch', 32))
+            self.ode_losstol  = float(self._opt('ode_losstol', 1e-8))
             self.ode_losstype = str(self._opt('ode_losstype', 'abs')).lower()
-            self.ode_losswgts = self._lossweight(self.ode_losstype)
+            self.ode_losswgts = self._lossweight('ode', self.ode_losstype)
         # JOINT TRAINING
         if 'joint' in self.stages:
             self.joint_evol     = int(self._req('joint_evol'))
@@ -154,8 +158,9 @@ class Meta():
             self.joint_lr_decay = float(self._opt('joint_lr_decay', 1))
             self.joint_epochs   = int(self._opt('joint_epochs', 1))
             self.joint_batch    = int(self._opt('joint_batch', 32))
+            self.joint_losstol  = float(self._opt('joint_losstol', 1e-8))
             self.joint_losstype = str(self._opt('joint_losstype', 'abs_idn_pidn')).lower()
-            self.joint_losswgts = self._lossweight(self.joint_losstype)
+            self.joint_losswgts = self._lossweight('joint', self.joint_losstype)
 
         # BINARY CACHING
         self.use_cache = str(self._opt("use_cache", False)).lower() in ('true','1')
@@ -181,12 +186,12 @@ class Meta():
             print(f"Missing value for optional key {key}.")
         return default
 
-    def _lossweight(self, losstype:str):
+    def _lossweight(self, stage:str, losstype:str) -> dict[str,float]:
         lossweights = {}
         for ltype in losstype.lower().split('_'):
             if ltype not in loss_weight_defaults.keys():
-                raise ValueError('Unrecognized loss type "{ltype}". See src/mace/meta.loss_weight_defaults.')
-            lossweight   = float(self._opt(ltype, loss_weight_defaults[ltype], True))
+                raise ValueError(f'Unrecognized loss type "{ltype}". See src/mace/meta.loss_weight_defaults.')
+            lossweight   = float(self._opt(f'{stage}_{ltype}', loss_weight_defaults[ltype], True))
             lossweights[ltype] = lossweight
         return lossweights
 
@@ -264,7 +269,7 @@ class Meta():
             'p_out'     : self.p_out,
             'atol'      : self.atol,
             'rtol'      : self.rtol,
-            'stages'    : self.stages,
+            'stages'    : '_'.join(self.stages),
             'paths'     : self.paths,    
             'minmax'    : self.minmax,    
             'data_type' : self.data_type,
@@ -290,6 +295,7 @@ class Meta():
                 'ode_epochs': self.ode_epochs,
                 'ode_batch': self.ode_batch,
                 'ode_batch': self.ode_batch,
+                'ode_losstol': self.ode_losstol,
                 'ode_losstype': self.ode_losstype,
                 'ode_losswgts': self.ode_losswgts}
         if 'joint' in self.stages:
@@ -301,6 +307,7 @@ class Meta():
                 'joint_epochs': self.joint_epochs,
                 'joint_batch': self.joint_batch,
                 'joint_batch': self.joint_batch,
+                'joint_losstol': self.joint_losstol,
                 'joint_losstype': self.joint_losstype,
                 'joint_losswgts': self.joint_losswgts}
         if self.use_cache:

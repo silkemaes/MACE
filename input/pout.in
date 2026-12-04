@@ -11,20 +11,23 @@ rtol        = 1e-2
 ## DATASET INPUT
 paths       = paths_example.txt
 minmax      = minmax_1D.json
+data_type   = 1DCSE
 nb_train    = 10
 nb_valid    = 3
 nb_test     = 0
 seed        = 0
+use_cache   = false
 
 ## TRAINING INPUT
-lr          = 1.e-3
-data_type   = 1DCSE
-nb_evol     = 16
-nb_epochs   = 300
+stages      = ae
+ae_lr       = 1.e-3
+ae_lr_decay = 1e-2 # cosine to 1e-5
+ae_epochs   = 300
+ae_batch    = 64
 
 ## LOSS INPUT
-losstype    = idn_pidn
-idn  = 1.
-pidn = .1 # nothing matters istg
+ae_losstype = idn_pidn
+ae_idn      = 1.
+ae_pidn     = .1 # nothing matters istg
 
 ## RESULTS
