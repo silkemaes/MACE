@@ -120,7 +120,7 @@ class Meta():
         self.p_out      = str(self._opt('p_out', False)).lower() in ('true','1')
         self.atol       = float(self._opt('atol', 1e-5))
         self.rtol       = float(self._opt('rtol', 1e-2))
-        self.odevar     = float(self._opt('odevar', 5e-3))
+        self.odescale   = float(self._opt('odescale', 5e-3))
 
         ## TRAINING PARAMS
         self.stages      = str(self._opt('stages', [])).lower().split('_')
@@ -276,7 +276,8 @@ class Meta():
             'use_cache' : self.use_cache,
             'nb_train'  : self.nb_train,
             'nb_valid'  : self.nb_valid,
-            'nb_test'   : self.nb_test}
+            'nb_test'   : self.nb_test,
+            'odescale'  : self.odescale}
 
         if 'ae' in self.stages:
             self.meta |= {

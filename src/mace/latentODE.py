@@ -112,14 +112,14 @@ class G(nn.Module):
                 - A is a matrix with adjustable/trainable elements (2D)
                 - B is a tensor with adjustable/trainable elements (3D)
     '''
-    def __init__(self, z_dim):
+    def __init__(self, z_dim:int, scale:float):
         '''
         Initialising the tensors C, A and B.
         '''
         super(G, self).__init__()
-        self.C = nn.Parameter(torch.randn(z_dim).requires_grad_(True))
-        self.A = nn.Parameter(torch.randn(z_dim, z_dim).requires_grad_(True))
-        self.B = nn.Parameter(torch.randn(z_dim, z_dim, z_dim).requires_grad_(True))
+        self.C = nn.Parameter(scale * torch.randn(z_dim).requires_grad_(True))
+        self.A = nn.Parameter(scale * torch.randn(z_dim, z_dim).requires_grad_(True))
+        self.B = nn.Parameter(scale * torch.randn(z_dim, z_dim, z_dim).requires_grad_(True))
 
     def forward(self,t, z):     ## t has also be given to the forward function, in order that the ODE solver can read it properly
         '''

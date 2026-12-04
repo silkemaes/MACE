@@ -177,7 +177,7 @@ def main():
     ## model
     torch.manual_seed(meta.seed if args.seed is None else args.seed)
     model = mace.MACE(meta.n_dim, meta.p_dim, meta.z_dim, ae_type=meta.ae_type, p_out=meta.p_out,
-                      atol=meta.atol, rtol=meta.rtol)
+                      atol=meta.atol, rtol=meta.rtol, odescale=meta.odescale)
     if args.init:
         load.overwrite_weights(model, args.init)
         print(f'Initial weights from {args.init}/nn/nn.pt', flush=True)

@@ -17,7 +17,7 @@ from pathlib import Path
 import torch
 import os
 
-def load_MACE(dir:str|Path, epoch:int=-1, complain:bool=True
+def load_MACE(dir:str|Path, epoch:int|str=-1, complain:bool=True
               ) -> tuple[mace.MACE, dict[str,loss.Loss], meta.Meta]:
     '''
     Loads a MACE model from weights. Loads losses.
@@ -44,7 +44,7 @@ def load_MACE(dir:str|Path, epoch:int=-1, complain:bool=True
 
     return model, losses, metadata
 
-def load_model(dir:str|Path, meta:meta.Meta, epoch:int=-1
+def load_model(dir:str|Path, meta:meta.Meta, epoch:int|str=-1
                ) -> tuple[mace.MACE, int]:
     '''
     Initializes MACE model. Loads hyperparameters from meta.json.
@@ -62,18 +62,21 @@ def load_model(dir:str|Path, meta:meta.Meta, epoch:int=-1
     p_out = meta.p_out
     atol = meta.atol
     rtol = meta.rtol
+    odescale = meta.odescale
 
-    model = mace.MACE(n_dim, p_dim, z_dim, ae_type, p_out=p_out, atol=atol, rtol=rtol)
+    model = mace.MACE(n_dim, p_dim, z_dim, ae_type, p_out=p_out, atol=atol, rtol=rtol, odescale=odescale)
     overwrite_weights(model, dir, epoch)
     num_params = utils.count_parameters(model)
     
     return model, num_params
 
-def overwrite_weights(model:mace.MACE, dir:str|Path, epoch:int=-1):
+def overwrite_weights(model:mace.MACE, dir:str|Path, epoch:int|str=-1):
     '''
     Overwrites a MACE model's weights by those in dir/nn/nn{epoch}.pt
     '''
-    if epoch >= 0:
+    if isinstance(epoch, str):
+        infile = f'nn/nn{epoch}.pt'
+    elif epoch >= 0:
         infile = f'nn/nn{epoch}.pt'
     else:
         infile = 'nn/nn.pt'

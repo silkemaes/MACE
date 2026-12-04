@@ -29,6 +29,7 @@ class MACE(nn.Module):
     - p_out:    Have AE return p (for separate idn loss)
     - atol:     Absolute tolerance of nODE solutions
     - rtol:     Relative tolerance of nODE solutions
+    - odescale: Initial scale (standard deviation) of the ODE parameters C, A, B
     '''
     # ODE helpers, unregistered as submodules (see setNeuralODE)
     # Kind of nasty but better on memory
@@ -42,7 +43,8 @@ class MACE(nn.Module):
                  ae_type:Literal['simple','linear']='simple',
                  p_out:bool= False,
                  atol:float=1e-5,
-                 rtol:float=1e-2):
+                 rtol:float=1e-2,
+                 odescale:float=5e-3):
         '''
         Beep Boop
         '''
@@ -57,7 +59,7 @@ class MACE(nn.Module):
         # Autoencoder (self.encoder/decoder)
         self.setAutoencoder(ae_type)
         # Neural ODE (self.g, self._term, self._solver)
-        self.setNeuralODE(atol, rtol)
+        self.setNeuralODE(atol, rtol, odescale)
 
     def setAutoencoder(self, ae_type:str):
         self.encoder = ae.Encoder(input_dim=self.in_dim,
@@ -112,7 +114,7 @@ class MACE(nn.Module):
         n_hat, p_hat = self.decode(z)
         return n_hat, p_hat
 
-    def setNeuralODE(self, atol:float, rtol:float):
+    def setNeuralODE(self, atol:float, rtol:float, odescale:float):
         '''
         Build the latent ODE dz/dt = g(z)
 
@@ -121,7 +123,8 @@ class MACE(nn.Module):
         @Claude (avoid double gradient)
         '''
         # set g and tolerances
-        self.g = lODE.G(self.z_dim)
+        self.odescale = odescale
+        self.g = lODE.G(self.z_dim, self.odescale)
         self.atol, self.rtol = atol, rtol
 
         # adapt g to torchode's calling convention f(t, z).
