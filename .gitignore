@@ -11,6 +11,7 @@
 !input/example_v2.in
 !MACE_fortran
 !src
+!tests
 !load&test.ipynb
 !MACE_to_Fortran.py
 !MACE.png
