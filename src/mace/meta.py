@@ -132,6 +132,11 @@ class Meta():
         for ltype in self.losstype.split('_'):
             lossweight   = float(self._opt(ltype, 1, True))
             self.lossweights[ltype] = lossweight
+        
+        ## TRAINING INFORMATION
+        self.exit_code = int(self._opt('exit_code', 0))
+        self.test_error = dict(self._opt('test_error', {}))
+        self.test_times = dict(self._opt('test_times', {}))
 
     def _req(self, key):
         '''
@@ -231,10 +236,12 @@ class Meta():
         
         possible = ['exit_code','test_errors','test_times']
         for key in kwargs:
+            print(kwargs)
             if key not in possible: # Check if valid metadata
                 raise AttributeError(f'Unrecognized meta attribute: {key}')
         self.meta.update(kwargs)
 
         json_object = json.dumps(self.meta, indent=4)
         with open(os.path.join(path, 'meta.json'), "w") as outfile:
+            print(f"Writing meta to {path}/meta.json")
             outfile.write(json_object)
