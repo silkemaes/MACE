@@ -15,9 +15,12 @@ Version 2.1
 import json
 import os
 from pathlib import Path
+from typing import Literal
 
 type FileLike_in = str|Path|None
 type DirLike_json = str|Path|None
+type AEtype  = Literal['simple', 'linear']
+type ODEtype = Literal['matrix', 'neural']
 
 dt_fracts = {4:0.296, 5:0.269, 8:0.221, 10:0.175, 12:0.146, 16:0.117, 
              20:0.09, 25:0.078, 32:0.062, 48:0.043, 64:0.033, 128:0.017}
@@ -67,8 +70,6 @@ class Meta():
         self.file = path
 
         if name is not None:
-            with open(self.file, 'a') as file:
-                file.write('\nName = '+name+'\n')
             self.name = name
         else: self.name = 'Unnamed'
 
@@ -116,8 +117,10 @@ class Meta():
         self.n_dim      = int(self._req('n_dim'))
         self.p_dim      = int(self._req('p_dim'))
         self.z_dim      = int(self._req('z_dim'))
-        self.ae_type    = str(self._opt('ae_type', 'simple'))
+        self.ae_type:AEtype = self._choice('ae_type',  ('simple', 'linear'))
+        self.p_in       = str(self._opt('p_in', True)).lower() in ('true','1')
         self.p_out      = str(self._opt('p_out', False)).lower() in ('true','1')
+        self.ode_type:ODEtype=self._choice('ode_type',  ('matrix', 'neural'))
         self.atol       = float(self._opt('atol', 1e-5))
         self.rtol       = float(self._opt('rtol', 1e-2))
         self.odescale   = float(self._opt('odescale', 5e-3))
@@ -179,12 +182,25 @@ class Meta():
 
     def _opt(self, key:str, default, complain:bool=False):
         '''
-        Find optional key in input, go default and complain if missing.'''
+        Find optional key in input, go default and complain if missing.
+        '''
         if key in self.inputfile.keys():
             return self.inputfile[key]
         if self.complain or complain:
             print(f"Missing value for optional key {key}.")
         return default
+
+    def _choice[T: str](self, key:str, options:tuple[T, ...]) -> T:
+        '''
+        Find optional key that must be one of options (case-insensitive). Defaults to the first.
+
+        @Claude
+        '''
+        value = str(self._opt(key, options[0])).lower()
+        for option in options:
+            if value == option:
+                return option
+        raise ValueError(f'{key} = {value} is not one of {options}.')
 
     def _lossweight(self, stage:str, losstype:str) -> dict[str,float]:
         lossweights = {}
@@ -204,11 +220,15 @@ class Meta():
         print('Name:', self.name)
         print('------------------------------')
         print('     Inputfile:', self.file)
-        print('          Seed:', self.file)
+        print('          Seed:', self.seed)
         print('###### ARCHITECTURE ######')
         print(f'    #n, #p, #z: {self.n_dim} {self.p_dim} {self.z_dim}')
         print(f'   Autoencoder:', self.ae_type)
+        print(f'    Physics in:', self.p_in)
         print(f'   Physics out:', self.p_out)
+        print(f'  ODE matrices:', self.ode_type)
+        print(f'  ODE abs. tol:', self.atol)
+        print(f'  ODE rel. tol:', self.rtol)
         print('###### TRAINING ######')
         print(f'Train|Validate|Test: {self.nb_train}|{self.nb_valid}|{self.nb_test}')
         print(f'    Training stages: {self.stages}')
@@ -266,7 +286,9 @@ class Meta():
             'p_dim'     : self.p_dim,
             'z_dim'     : self.z_dim,
             'ae_type'   : self.ae_type,
+            'p_in'      : self.p_in,
             'p_out'     : self.p_out,
+            'ode_type'  : self.ode_type,
             'atol'      : self.atol,
             'rtol'      : self.rtol,
             'stages'    : '_'.join(self.stages),
@@ -313,7 +335,8 @@ class Meta():
                 'joint_losswgts': self.joint_losswgts}
         if self.use_cache:
             self.meta |= {
-                'cache_dir': self.cache_dir
+                'cache_dir': self.cache_dir,
+                'cache_redo': self.cache_redo
             }
 
         json_object = json.dumps(self.meta, indent=4)

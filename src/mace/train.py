@@ -90,6 +90,8 @@ def run_epoch(model:MACE,
 
             if status.sum() > 0: # If the ODE solve fails, the gradient breaks.
                 warnings.warn(f'ODE solver failed with status {status}. Skipping window.', RuntimeWarning)
+                nb_failed += int((status!=0).sum())
+                nb_solves += status.numel()
                 continue # So we simply forget about it and move on :D
 
             loss_value, _ = loss(n_e=n_e[m], 

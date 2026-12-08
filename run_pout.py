@@ -35,6 +35,10 @@ Notes
 - Most of the 'abs' training loss comes from the first window of every trace (the jump from the initial abundances),
   which the model does not learn; a flat-looking total loss does not mean nothing is learned.
 - The data are parsed once and kept in memory (~2-3 GB for 40+9 Phantom traces); no DataLoader workers are used.
+
+@Claude (as you can tell by the yapping)
+TODO: check check check
+TODO: trust claude less
 '''
 import os
 import sys
@@ -176,8 +180,9 @@ def main():
 
     ## model
     torch.manual_seed(meta.seed if args.seed is None else args.seed)
-    model = mace.MACE(meta.n_dim, meta.p_dim, meta.z_dim, ae_type=meta.ae_type, p_out=meta.p_out,
-                      atol=meta.atol, rtol=meta.rtol, odescale=meta.odescale)
+    model = mace.MACE(meta.n_dim, meta.p_dim, meta.z_dim, 
+                      ae_type=meta.ae_type, p_in=meta.p_in, p_out=meta.p_out,
+                      ode_type=meta.ode_type, atol=meta.atol, rtol=meta.rtol, odescale=meta.odescale)
     if args.init:
         load.overwrite_weights(model, args.init)
         print(f'Initial weights from {args.init}/nn/nn.pt', flush=True)

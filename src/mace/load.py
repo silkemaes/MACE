@@ -64,7 +64,8 @@ def load_model(dir:str|Path, meta:meta.Meta, epoch:int|str=-1
     rtol = meta.rtol
     odescale = meta.odescale
 
-    model = mace.MACE(n_dim, p_dim, z_dim, ae_type, p_out=p_out, atol=atol, rtol=rtol, odescale=odescale)
+    model = mace.MACE(n_dim, p_dim, z_dim, ae_type, p_in=meta.p_in, p_out=p_out,
+                  ode_type=meta.ode_type, atol=atol, rtol=rtol, odescale=odescale)
     overwrite_weights(model, dir, epoch)
     num_params = utils.count_parameters(model)
     

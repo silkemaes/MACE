@@ -1,4 +1,4 @@
-## MACE input v2.2: Phantom traces (data/phantom_smooth, 50 traces on the native 5.02e6 s grid)
+## MACE input v2.2: Phantom traces (data/phantom_test, 49 traces on the native 5.02e6 s grid; phantom_smooth is for debugging only)
 ## minmax_3Dbin sets dt_max to the Phantom step, so every normalised dt = dt_fract = 0.221. The data then need a slow g
 ## (|dz/dt| ~ 4e-3 in the transient, 3.5e-4 in the tail): small init (odescale), small lr and the default Adam eps.
 ## Sources (CLAUDE.md): "minmax_3Dbin crash" for the ODE stage (2026-12-03), "Phantom training study" and run_pout.py for AE and joint.
@@ -19,15 +19,15 @@ odescale    = 1e-2      # C/A/B ~ odescale * N(0,1). 1e-3 trained equally well. 
 
 ## DATA
 stages      = ae_ode_joint
-paths       = paths_phantom_smooth.txt
+paths       = paths_phantom_test.txt
 minmax      = minmax_3Dbin.json
 data_type   = Phantom
-nb_train    = 40        # same 40 training traces as 40/9/0: the seeded permutation draws train first
+nb_train    = 40
 nb_valid    = 9
 nb_test     = 0
-seed        = 1
+seed        = 1         # not the seed-0 split of phantom_model_1 / 20261203_151007_179474: 7 of these 9 valid traces were their training traces
 use_cache   = true
-cache_dir   = cache/phantom_smooth   # same 50 traces, same order as paths_phantom_smooth.txt
+cache_dir   = cache/phantom_test     # same 49 traces, same order as paths_phantom_test.txt
 cache_redo  = false
 
 ## AE STAGE: encoder + decoder only, (n, p) rows shuffled over all traces

@@ -6,11 +6,15 @@
 !train.py
 !data/
 !docs/
+
+# Inputs
 !input
 !input/example.in
 !input/example_v2.in
 !input/example_v2.2.in
 !input/pout.in
+!input/example_v2.2_gnn.in
+
 !MACE_fortran
 !src
 !load&test.ipynb
