@@ -18,7 +18,7 @@ import torch
 import os
 
 def load_MACE(dir:str|Path, epoch:int|str=-1, complain:bool=True
-              ) -> tuple[mace.MACE, dict[str,loss.Loss], meta.Meta]:
+              ) -> tuple[mace.MACE, dict[str,dict[str,loss.Loss]], meta.Meta]:
     '''
     Loads a MACE model from weights. Loads losses.
 
@@ -28,21 +28,30 @@ def load_MACE(dir:str|Path, epoch:int|str=-1, complain:bool=True
 
     Returns
     - model:    A MACE model with loaded weights
-    - lossses:  A dict with Loss objects (train, valid, test)
+    - stages:   A dict with dicts of Loss objects (train, valid, test)
     - metadata: meta.json
     '''
+    dir = Path(dir)
+    print("Recovering metadata...")
     metadata = meta.Meta(meta_path=dir, complain=complain)
+    print("Loading model weights...")
     model, _ = load_model(dir, metadata, epoch)
 
-    losses = {}
+    stages = {}
+    if not os.path.isdir(dir/'losses'): return model, stages, metadata
+    
+    for stage in [d_ for d_ in (dir/'losses').iterdir() if d_.is_dir()]:
+        print(f"Loading losses from '{stage}' stage...")
+        losses = {}
+        
+        for d_ in [d_ for d_ in stage.iterdir() if d_.is_dir()]:
+            d_ = os.path.basename(os.path.normpath(d_))
+            if d_ in ('train', 'valid', 'test'):
+                print(f'Found {d_}ing losses')
+                losses[d_] = loss.load_loss(stage/d_)
+        stages[stage.name] = losses
 
-    for d_ in [d_ for d_ in Path(dir).iterdir() if d_.is_dir()]:
-        d_ = os.path.basename(os.path.normpath(d_))
-        if d_ in ('train', 'valid', 'test'):
-            print(f'Found {d_}ing losses')
-            losses[d_] = loss.load_loss(f'{dir}/{d_}')
-
-    return model, losses, metadata
+    return model, stages, metadata
 
 def load_model(dir:str|Path, meta:meta.Meta, epoch:int|str=-1
                ) -> tuple[mace.MACE, int]:

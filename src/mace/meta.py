@@ -67,7 +67,7 @@ class Meta():
         '''
         Setup, dont call
         '''
-        self.file = path
+        self.file = str(path)
 
         if name is not None:
             self.name = name
@@ -129,7 +129,7 @@ class Meta():
         self.stages      = str(self._opt('stages', [])).lower().split('_')
         self.paths       = str(self._opt('paths', 'paths_example.txt'))
         self.minmax      = str(self._opt('minmax', 'minmax_1D.json'))
-        self.data_type   = str(self._opt('data_type', '1DCSE'))
+        self.data_type   = str(self._opt('data_type', '1DCSE')).lower()
         self.nb_train    = int(self._req('nb_train'))
         self.nb_valid    = int(self._opt('nb_valid', int(self.nb_train*3/14)))
         self.nb_test     = int(self._opt('nb_test', int(self.nb_train*3/14)))

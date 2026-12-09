@@ -73,7 +73,7 @@ STAGES = ('ae', 'ode', 'joint')
 
 def parse_args():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--input',  default='example_v2.2', help='input/<input>.in, or a path to an .in file')
+    ap.add_argument('--input',  default='routine', help='input/<input>.in, or a path to an .in file')
     ap.add_argument('--name',   default=None, help='output dir model/<name> (default pout_tests/<date>_<time>[_<jobid>])')
     ap.add_argument('--init',   default=None, help='model dir whose nn/nn.pt initialises the weights (same architecture)')
     ap.add_argument('--stages', default=None, help='comma-separated subset of the stages in the input file (default: all of them)')

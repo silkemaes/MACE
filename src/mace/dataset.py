@@ -521,15 +521,15 @@ class BinaryData(ChemData):
 
 ## ---------------------- common functions ---------------------- ###
 
-DATA_CLASSES:dict[str,type[ChemData]] = {'1DCSE': CseData,'Phantom': PhantomData, 'Binary': BinaryData}
-MODEL_CLASSES:dict[str,type[ChemModel]] = {'1DCSE': CseMod,'Phantom': PhantomMod, 'Binary': BinaryMod}
+DATA_CLASSES:dict[str,type[ChemData]] = {'1dcse': CseData,'phantom': PhantomData, 'binary': BinaryData}
+MODEL_CLASSES:dict[str,type[ChemModel]] = {'1dcse': CseMod,'phantom': PhantomMod, 'binary': BinaryMod}
 
 def get_type_class[T](type_: str, classes: dict[str, type[T]]) -> type[T]:
-    if type_ not in classes:
+    if type_.lower() not in classes:
         backup = next(iter(classes))
-        warnings.warn(f'Error: data_type {type_} not in defaults ({classes.keys()}), defaulting to {backup}', RuntimeWarning)
+        warnings.warn(f'Error: data_type "{type_.lower()}" not in defaults ({classes.keys()}), defaulting to {backup}', RuntimeWarning)
         type_ = backup
-    return classes[type_]
+    return classes[type_.lower()]
 
 def get_data(meta:Meta, batch_size:int, kwargs:dict, verbose:bool=True
              ) -> tuple[ChemData, ChemData, DataLoader[N_P_DT], DataLoader[N_P_DT]]:
@@ -547,7 +547,7 @@ def get_data(meta:Meta, batch_size:int, kwargs:dict, verbose:bool=True
 
     kwargs = {'num_workers': 1, 'pin_memory': True} for the DataLoader        
     '''
-    if meta.data_type == 'Binary': raise NotImplementedError(
+    if meta.data_type == 'binary': raise NotImplementedError(
         'For now, binaries must be loaded as get_binary_cache(). Working on it!')
 
     data_class = get_type_class(meta.data_type, DATA_CLASSES)

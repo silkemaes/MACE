@@ -76,8 +76,10 @@ class LossTerm(nn.Module):
         Store the mean loss of this epoch in history and reset the accumulator.
         '''
         if self._count == 0:
-            raise RuntimeError('endEpoch() called prematurely.')
-        self.history.append(float(self._sum) / self._count)
+            warnings.warn(f'LossTerm.endEpoch() called prematurely. (Likely means ODE has failed.)', RuntimeWarning)
+            self.history.append(np.nan)
+        else:
+            self.history.append(float(self._sum) / self._count)
         self._sum, self._count = 0., 0
 
 
@@ -155,7 +157,7 @@ class MseLoss(LossTerm):
     MSE( ň, n)
     '''
     def compute(self, n_e:Tensor, n_e_hat:Tensor, **_
-                ):
+                ) -> Tensor:
         '''Arguments:
         - n_e:      Real evolution
         - n_e_hat:  Predicted evolution
@@ -211,9 +213,14 @@ class Loss(nn.Module):
         Store the mean loss of this epoch in history and reset the accumulator.
         '''
         for term in self.terms.values():
-            term.endEpoch() ## type:ignore
-        self.tot_history.append(float(self._tot_sum) / self._count)
+            term.endEpoch()
+        if self._count == 0:
+            warnings.warn(f'LossTerm.endEpoch() called prematurely. (Likely means ODE has failed.)', RuntimeWarning)
+            self.tot_history.append(np.nan)
+        else:
+            self.tot_history.append(float(self._tot_sum) / self._count)
         self._tot_sum, self._count = 0., 0
+
 
     def getHistory(self, start:int=0, stop:int|None=None) -> dict[str, list[float]]:
         '''

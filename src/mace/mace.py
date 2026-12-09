@@ -3,7 +3,7 @@ MACE architecture.
 
 Reworked from the ground up with love :D
 
-Version 2.1
+Version 2.2
 
 TODO: Look into typeErrors for nODE
 TODO: Fix dt timesteppers
@@ -131,8 +131,8 @@ class MACE(nn.Module):
         # set g and tolerances
         self.g_nn = (ode_type=='neural')
         self.odescale = odescale
-        self.g = lODE.G(self.z_dim, self.odescale)
         if self.g_nn: self.g = lODE.Gnn(self.z_dim, self.p_dim, self.odescale)
+        else:         self.g = lODE.G(self.z_dim, self.odescale)
         self.atol, self.rtol = atol, rtol
 
         # adapt g to torchode's calling convention f(t, z).
@@ -159,7 +159,7 @@ class MACE(nn.Module):
         '''
         problem  = to.InitialValueProblem(y0=z0, t_start=torch.zeros_like(dt), t_end=dt) #type:ignore
         args     = self.g.coefficients(p) if isinstance(self.g, lODE.Gnn) else None
-        solution = self._solver.solve(problem, term=self._term, dt0=dt, args=args)
+        solution = self._solver.solve(problem, term=self._term, dt0=dt, args=args) #type:ignore
         return solution.ys[:, -1], solution.status
 
     def forward(self, n0:torch.Tensor, p:torch.Tensor, dt:torch.Tensor

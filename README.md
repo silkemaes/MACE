@@ -42,7 +42,7 @@ MACE offers a surrogate model that emulates the evolution of chemical abundances
 In formula, MACE is stated as
 
 $$
-{\hat{\boldsymbol{n}}}(t) = \mathcal{D}\Big( G \big( \mathcal{E} ({\boldsymbol{n}}, {\boldsymbol{p}}), \boldsymbol{p} \big) \Big).
+{\hat{\boldsymbol{n}}}(t) = \mathcal{D}\Big( G \big( \mathcal{E} ({\boldsymbol{n}}, {\boldsymbol{p}}), \boldsymbol{p}, \Delta t \big) \Big).
 $$
 
 Here, ${\hat{\boldsymbol{n}}}(t)$ are the predicted chemical abundances at a time $t$ later dan the initial state ${\boldsymbol{n_0}}$. $\mathcal{E}$ and $\mathcal{D}$ represent the autoecoder, with the encoder and decoder, respectively. The autoencoder maps the chemical space ${\boldsymbol{n_0}}$ together with the physical space ${\boldsymbol{p}}$ to a lower dimensional representation $\boldsymbol{z}$, called the latent space. The function $G$ describes the evolution in latent space such that $\boldsymbol{z}(\Delta t) = G(\boldsymbol{z}, \Delta t)=\int_0^{\Delta t} g(\boldsymbol{z}){\rm d}t$.
@@ -52,13 +52,14 @@ For more details, check out our paper: [Maes et al. (2024)](https://ui.adsabs.ha
 ---
 ## How to use?  <a name="use"></a>
 
-The script ```routine_pout.py``` gives the flow of training & storing a MACE architecture, and immediately applies to the specified test dataset once training is finished. As such, it returns an averaged error on the MACE model compared to the classical model. More info on the training routine can be found in the [paper](https://ui.adsabs.harvard.edu/abs/2024arXiv240503274M/abstract). 
+The script ```run_pout.py``` gives the flow of training & storing a MACE architecture. More info on the training routine can be found in the [paper](https://ui.adsabs.harvard.edu/abs/2024arXiv240503274M/abstract). Since this paper, the AE and ODE have been separated and now have separate training schemes.
 
-An annotated notebook of the routine can be found in [here](https://github.com/silkemaes/MACE/blob/JOSS/routine.ipynb). 
+An annotated notebook of the routine can be found in ```routine_pout.ipynb.``` This notebook also contains diagnostic plots. 
 
-The script ```routine.py``` takes an input file with the needed (hyper)parameter setup. An example of such an input file can be found in input/.
+The script ```run_pout.py``` takes an input file with the needed (hyper)parameter setup. An example of such input files can be found in input/.
 ```
-python routine.py example
+python -u run_pout.py --input routine
+python -u run_pout.py --input routine --stages ode,joint --init model/<previous run>   # continue from a trained model
 ```
 
 ***Disclaimer:***
@@ -70,11 +71,11 @@ should be made compatible with that data. Currently, the script ```src/mace/data
 ---
 ## Example case <a name="exmp"></a>
 
-This repository contains a trained MACE model as a test case, see ```model/20240604_160152```. 
+This repository contains a trained MACE model as a test case, see ```model/example_weights_v2```. 
 
-The code for loading a trained MACE model can be found in the script ```src/mace/load.py```, testing in ```src/mace/test.py```. An annotated notebook can be found in the [documentation](https://mace-code.readthedocs.io/en/latest/example/index.html).
+The code for loading a trained MACE model can be found in the script ```src/mace/load.py```, testing in ```src/mace/test.py```. Input handling is in src/mace/meta.py. An annotated notebook can be found in the [documentation](https://mace-code.readthedocs.io/en/latest/example/index.html).
 
-An annotated version of the training routine can be found in ```routine_pout.ipynb```, which is the same as the eponymous script.
+An annotated version of the training routine can be found in ```routine_pout.ipynb```. The core functionality is the same as ```run_pout.py```, but more legible. as the eponymous script.
 
 ---
 ## Contact <a name="cont"></a>

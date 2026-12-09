@@ -44,8 +44,8 @@ def plot_n(model1D, modeltype, n, n_hat, specs, step=False):
             - False (default) = evolution
             - True = step
     '''
-    if modeltype == 'Phantom':
-        specs_dict = utils.get_specs('Phantom')
+    if modeltype.lower() == 'phantom':
+        specs_dict = utils.get_specs('phantom')
     else:
         specs_dict = utils.get_specs()
 
