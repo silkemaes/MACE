@@ -213,6 +213,8 @@ class CSEmod(ChemModel):
         self.path = os.path.join(path, '')
         self.name = os.path.basename(os.path.normpath(path))
         self.inp_path = self.path + 'input.txt'
+        if not os.path.exists(self.inp_path):
+            raise FileNotFoundError(f'input.txt not found in {self.path}')
 
         ## retrieve input
         self.Rstar, self.Tstar, self.Mdot, self.v, self.eps, self.rtol, self.atol = self.read_input()
