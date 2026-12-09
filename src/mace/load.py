@@ -32,23 +32,23 @@ def load_MACE(dir:str|Path, epoch:int|str=-1, complain:bool=True
     - metadata: meta.json
     '''
     dir = Path(dir)
-    print("Recovering metadata...")
+    if complain: print("Recovering metadata...")
     metadata = meta.Meta(meta_path=dir, complain=complain)
-    print("Loading model weights...")
+    if complain: print("Loading model weights...")
     model, _ = load_model(dir, metadata, epoch)
 
     stages = {}
     if not os.path.isdir(dir/'losses'): return model, stages, metadata
     
     for stage in [d_ for d_ in (dir/'losses').iterdir() if d_.is_dir()]:
-        print(f"Loading losses from '{stage}' stage...")
+        if complain: print(f"Loading losses from '{stage}' stage...")
         losses = {}
         
         for d_ in [d_ for d_ in stage.iterdir() if d_.is_dir()]:
             d_ = os.path.basename(os.path.normpath(d_))
             if d_ in ('train', 'valid', 'test'):
-                print(f'Found {d_}ing losses')
-                losses[d_] = loss.load_loss(stage/d_)
+                if complain: print(f'Found {d_}ing losses')
+                losses[d_] = loss.load_loss(stage/d_, verbose=complain)
         stages[stage.name] = losses
 
     return model, stages, metadata

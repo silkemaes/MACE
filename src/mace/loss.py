@@ -293,17 +293,17 @@ class Loss(nn.Module):
         with open(f'{path}/scale.json', 'w') as f:
             json.dump({name:float(term.scale) for name,term in self.terms.items()}, f, indent=4) ## type:ignore
 
-    def load(self, path:str|pathlib.Path):
+    def load(self, path:str|pathlib.Path, verbose:bool=True):
         '''
         Override the history, weight and scale of LossTerms
         by those in the given path.
         '''
         if not os.path.isdir(path): raise FileNotFoundError(f"Invalid path at {path}")
-        self.loadHistory(path)
+        self.loadHistory(path, verbose)
         self.loadWeight(path)
         self.loadScale(path)
 
-    def loadHistory(self,path:str|pathlib.Path):
+    def loadHistory(self,path:str|pathlib.Path, verbose=True):
         '''
         Load raw histories and total history from path
         '''
@@ -313,7 +313,7 @@ class Loss(nn.Module):
             hist = np.load(f'{path}/{name}.npy').tolist()
             if name=='tot': self.tot_history = hist
             else:   self.terms[name].history = hist
-        print(f"Loaded losses for {self.getHistory().keys()}")
+        if verbose: print(f"Loaded losses for {self.getHistory().keys()}")
 
     def loadWeight(self,path:str|pathlib.Path):
         '''
@@ -363,7 +363,8 @@ def setup_loss(losstypes:dict[str,float]|str={'abs':1,'idn':1}, weights:list[flo
         else: raise RuntimeError(f"Unrecognized loss type: {t}")
     return Loss(terms)
 
-def load_loss(path, types:str|None=None, weights:list[float]|None=None) -> Loss:
+def load_loss(path, types:str|None=None, weights:list[float]|None=None, 
+              verbose:bool=True) -> Loss:
     '''
     Load a Loss saved with Loss.save().
     If types is not given, the loss terms are read from weight.json.
@@ -374,7 +375,7 @@ def load_loss(path, types:str|None=None, weights:list[float]|None=None) -> Loss:
         with open(f'{path}/weight.json') as f:
             types = '_'.join(json.load(f)) ## keys in saved order
     loss_fn = setup_loss(types, weights)
-    loss_fn.load(path)
+    loss_fn.load(path, verbose)
     return loss_fn
 
 def load_old_loss(path, types:str='abs_idn', weights:list[float]|None=None) -> Loss:
