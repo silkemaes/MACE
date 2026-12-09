@@ -213,9 +213,14 @@ class CSEmod(ChemModel):
         self.path = os.path.join(path, '')
         self.name = os.path.basename(os.path.normpath(path))
         self.inp_path = self.path + 'input.txt'
+        
         if not os.path.exists(self.inp_path):
-            raise FileNotFoundError(f'input.txt not found in {self.path}')
-
+                    raise FileNotFoundError(f'input.txt not found in {self.path}')
+        elif not os.path.exists(self.path + 'csfrac_smooth.out'):
+            raise FileNotFoundError(f'csfrac_smooth file not found in {self.path}')
+        if not os.path.exists(self.path + 'csphyspar_smooth.out'):
+            raise FileNotFoundError(f'csphyspar_smooth file not found in {self.path}')
+        
         ## retrieve input
         self.Rstar, self.Tstar, self.Mdot, self.v, self.eps, self.rtol, self.atol = self.read_input()
 
@@ -223,10 +228,7 @@ class CSEmod(ChemModel):
         self.n = self.read_data()
 
         ## retrieve physical parameters
-        arr = np.loadtxt(self.path + 'csphyspar_smooth.out',
-                         skiprows=4,
-                         usecols=(0, 1, 2, 3, 4))
-        self.radius, self.dens, self.temp, self.Av, self.xi = arr[:,0], arr[:,1], arr[:,2], arr[:,3], arr[:,4]
+        self.radius, self.dens, self.temp, self.Av, self.xi = self.read_phys()
         self.time = self.radius / (self.v)
     
     def read_data(self):
@@ -237,7 +239,7 @@ class CSEmod(ChemModel):
         hence the data is read in this specific way.
 
         The data is stored in a numpy array.
-        '''
+        '''       
         with open(self.path + 'csfrac_smooth.out', 'r') as file:
             part = []
             full = None
@@ -273,6 +275,17 @@ class CSEmod(ChemModel):
         atol = float(lines[32][6:])
 
         return Rstar, Tstar, Mdot, v, eps, rtol, atol
+    
+    def read_phys(self):
+        '''
+        Read physical parameters from file, returns as tuple in order:
+        radius, dens, temp, Av, xi
+        '''        
+        arr = np.loadtxt(self.path + 'csphyspar_smooth.out',
+                         skiprows=4,
+                         usecols=(0, 1, 2, 3, 4))
+        return arr[:,0], arr[:,1], arr[:,2], arr[:,3], arr[:,4]
+        
     
     def get_n_spec(self, spec):
         '''
