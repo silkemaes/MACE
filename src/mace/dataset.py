@@ -376,8 +376,8 @@ DATA_CLASSES = {'1DCSE': CSEdata,'Phantom': PhantomData}
 
 def get_data_class(meta):
     if meta.data_type not in DATA_CLASSES:
-        print(f'Error: data_type {meta.data_type} not recognised (Phantom or 1DCSE), defaulting to 1DCSE')
-    return DATA_CLASSES.get(meta.data_type, CSEdata)
+        raise ValueError(f'Error: data_type {meta.data_type} not recognised, should be {list(DATA_CLASSES.keys())}')
+    return DATA_CLASSES.get(meta.data_type)
 
 def get_data(meta, batch_size, kwargs):
     '''
