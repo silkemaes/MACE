@@ -141,7 +141,7 @@ class Meta():
             self.ae_lr_decay = float(self._opt('ae_lr_decay', 1))
             self.ae_epochs   = int(self._opt('ae_epochs', 300))
             self.ae_batch    = int(self._opt('ae_batch', 64))
-            self.ae_losstype = str(self._opt('ae_losstype', 'idn_pidn')).lower()
+            self.ae_losstype = str(self._opt('ae_losstype', 'idn_pidn' if self.p_out else 'idn')).lower()
             self.ae_losswgts = self._lossweight('ae', self.ae_losstype)
         # ODE TRAINING
         if 'ode' in self.stages:
@@ -162,7 +162,7 @@ class Meta():
             self.joint_epochs   = int(self._opt('joint_epochs', 1))
             self.joint_batch    = int(self._opt('joint_batch', 32))
             self.joint_losstol  = float(self._opt('joint_losstol', 1e-8))
-            self.joint_losstype = str(self._opt('joint_losstype', 'abs_idn_pidn')).lower()
+            self.joint_losstype = str(self._opt('joint_losstype', 'abs_idn_pidn' if self.p_out else 'abs_idn')).lower()
             self.joint_losswgts = self._lossweight('joint', self.joint_losstype)
 
         # BINARY CACHING

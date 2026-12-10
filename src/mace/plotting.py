@@ -312,7 +312,7 @@ def plot_latent_traj(model:MACE, meta:Meta, test_path:Path, **kwargs
     n_figs = meta.z_dim
 
     fig, axes = plt.subplots(-(-n_figs//2), 2, figsize=(8, n_figs), sharex=True ,squeeze=False, layout='constrained')
-    for i, ax in enumerate(axes.ravel()):
+    for i, ax in enumerate(axes.ravel()[:n_figs]):
         ax.semilogx(r, z[:, i], ls='--', lw=1, color=f'C{i%10}', label=f"Latent trajectory {i+1}", **kwargs)
         ax.set_ylim(-1.1,1.1)
         ax.set_ylabel(fr"$z_{i+1}$")
@@ -341,11 +341,12 @@ def plot_latent_dyn(model:MACE, meta:Meta, test_path:Path, **kwargs
         z = model.encode(n[:-1], p)
         _, z_hat, _ = model.rollout(n[0:1], p[None], dt[None])
         z_evol = torch.cat((z[0:1], z_hat[0]), dim=0) # weld starting point to z_hat
+    n_figs = meta.z_dim
 
-        fig, axes = plot_latent_traj(model=model, meta=meta, test_path=test_path, **kwargs)
-        for i, ax in enumerate(axes.ravel()):
-            ax.plot(r, z_evol[:, i], ls='-', lw=1, color=f'C{i%10}', label=f"Latent prediction {i+1}", **kwargs)
-            ax.legend()
+    fig, axes = plot_latent_traj(model=model, meta=meta, test_path=test_path, **kwargs)
+    for i, ax in enumerate(axes.ravel()[:n_figs]):
+        ax.plot(r, z_evol[:, i], ls='-', lw=1, color=f'C{i%10}', label=f"Latent prediction {i+1}", **kwargs)
+        ax.legend()
 
     fig.suptitle(f"Latent dynamics on {test_path}")
     return fig, axes
@@ -368,8 +369,11 @@ def diagnose(model:MACE, meta:Meta, test_path:str|Path, nb_evol:int,
     test_path = Path(test_path)
     # Ensure model folder exists
     if not hasattr(meta, 'path'):
-        print("Model does not have a directory! Use meta.makeMeta('path'). Defaulting to /temp")
-        meta.makeMeta(Path(os.getcwd())/'temp')
+        print("Model does not have a directory! Use meta.makeMeta('path'). Defaulting to /temp")         
+        default_path = Path.cwd()/'temp'
+        default_path.mkdir(parents=True, exist_ok=True)
+        meta.makeMeta(default_path)
+        (meta.path/'figs').mkdir(parents=True, exist_ok=True)
 
     # IDENTITY PLOT
     fig, _ = plot_identity(model, meta, test_path, specs, **kwargs)
