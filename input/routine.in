@@ -1,0 +1,58 @@
+## MACE example input: trains a small model from scratch on the 1D CSE models shipped in data/train. No cache or extra data needed.
+##     python run_pout.py --input routine
+## Whole-line comments start with a separate '##'. Inline comments use a single '#'.
+
+## ARCHITECTURE
+n_dim       = 468       # chemical species
+p_dim       = 4         # density, temperature, xi, A_V
+z_dim       = 8         # latent dimensions, must be a key of dt_fracts in src/mace/meta.py
+ae_type     = simple    # simple or linear
+p_in        = true      # encoder also takes p
+p_out       = true      # decoder also reconstructs p, needed for the pidn loss
+ode_type    = matrix    # matrix (trainable C, A, B) or neural (C, A, B from p)
+atol        = 1e-5
+rtol        = 1e-2
+odescale    = 5e-3      # initial scale of C, A, B
+
+## DATA
+stages      = ae_ode_joint
+paths       = paths_example.txt     # 13 models
+minmax      = minmax_1D.json
+data_type   = 1DCSE
+nb_train    = 10
+nb_valid    = 3
+nb_test     = 0         # separate test models are in data/test
+seed        = 0
+use_cache   = false
+
+## AE STAGE: encoder + decoder only
+ae_lr       = 1e-3
+ae_lr_decay = 1e-2      # final lr = ae_lr * ae_lr_decay
+ae_epochs   = 300
+ae_batch    = 64
+ae_losstype = idn_pidn
+ae_idn      = 1
+ae_pidn     = 0.1
+
+## ODE STAGE: latent ODE only, autoencoder frozen
+ode_evol     = 4        # steps per training window
+ode_lr       = 1e-2
+ode_lr_decay = 1e-1
+ode_epochs   = 15
+ode_batch    = 32
+ode_losstol  = 1e-8     # Adam eps
+ode_losstype = abs
+ode_abs      = 1
+
+## JOINT STAGE: everything
+joint_evol     = 16
+joint_ae_lr    = 1e-4
+joint_ode_lr   = 1e-3
+joint_lr_decay = 3e-2
+joint_epochs   = 20
+joint_batch    = 32
+joint_losstol  = 1e-8   # Adam eps of the latent ODE
+joint_losstype = abs_idn_pidn
+joint_abs      = 1
+joint_idn      = 1
+joint_pidn     = 0.1

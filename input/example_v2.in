@@ -4,32 +4,35 @@ p_dim       = 4
 z_dim       = 8
 
 ae_type     = simple
+p_out       = false
 atol        = 1e-5
 rtol        = 1e-2
-g_nn        = False
 
 ## DATASET INPUT
 paths       = paths_example.txt
 minmax      = minmax_1D.json
+data_type   = 1DCSE
 nb_train    = 7
 nb_valid    = 3
 nb_test     = 3
 seed        = 0
+use_cache   = false
 
 ## TRAINING INPUT
-lr          = 1.e-4
-nb_evol     = 16
-ini_epochs  = 5
-nb_epochs   = 150
-data_type   = 1DCSE
-
-
+## routine_v2 continues training the shipped model jointly; its stage 1 length (ini_epochs = 5) is set in the notebook
+stages         = joint
+joint_evol     = 16
+joint_ae_lr    = 1.e-4
+joint_ode_lr   = 1.e-4
+joint_lr_decay = 1
+joint_epochs   = 150
+joint_batch    = 32
+joint_losstol  = 1e-8
 
 ## LOSS INPUT
-losstype    = abs_idn
-abs = 1.
-idn = 1.
+joint_losstype = abs_idn
+joint_abs      = 1.
+joint_idn      = 1.
 
 ## RESULTS
-
-Name = example_out_v2/20261117_083343
+Name = example_out_v2/20261122_185358

@@ -103,7 +103,7 @@ def unscale(x, min, max):
     return unscaled
 
 
-def get_specs(model='1DCSE'):
+def get_specs(model='1dcse'):
     '''
     Reads the species file, using code from ChemTorch.
         chemtype: 'C' for carbon-rich,  'O' for oxygen-rich
@@ -115,14 +115,14 @@ def get_specs(model='1DCSE'):
     '''
 
     parentpath = str(Path(__file__).parent)[:-8]
-    if model == '1DCSE':
+    if model.lower() == '1dcse':
         loc_specs = parentpath + 'rate16.specs'
         specs = np.loadtxt(loc_specs,
                            usecols=(1),
                            dtype=str,
                            skiprows=1,
                            max_rows=469)
-    elif model == 'Phantom':
+    elif model.lower() == 'phantom':
         loc_specs = parentpath + '/data/krome_umist.specs'
         specs = []
         with open(loc_specs, "r") as file:

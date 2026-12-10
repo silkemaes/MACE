@@ -1,0 +1,275 @@
+'''
+Non-interactive MACE training with p_out (Phantom data), for SLURM clusters.
+Script version of routine_pout.ipynb: autoencoder (ae) -> latent ODE with frozen AE (ode) -> joint (joint).
+
+Run from anywhere; the script moves to the repo root (data paths use Path.cwd()).
+All stage settings (stages, lr, lr decay, epochs, batch size, window length, Adam eps of g, losses) come from the
+input file, see input/example_v2.2.in. --stages only picks a subset of the input file's stages.
+
+    python -u run_pout.py --input example_v2.2
+    python -u run_pout.py --input example_v2.2 --init model/pout_tests/example_phantom --stages ode,joint
+
+Example SLURM job (adapt partition/modules/environment to your cluster):
+
+    #!/bin/bash
+    #SBATCH --job-name=mace_pout
+    #SBATCH --nodes=1
+    #SBATCH --ntasks=1
+    #SBATCH --cpus-per-task=8
+    #SBATCH --mem=32G
+    #SBATCH --time=24:00:00
+    #SBATCH --output=logs/%x_%j.out
+    cd "$SLURM_SUBMIT_DIR"
+    python -u run_pout.py --input example_v2.2 --init model/pout_tests/example_phantom --stages ode,joint
+
+Outputs in model/<name>/: meta.json, run_args.json, nn/nn.pt (latest, overwritten every epoch),
+nn/nn_<stage>.pt (end of each stage), losses/<stage>/{train,valid}/, figs/loss.png.
+
+Notes
+- The lr and Adam eps of g (ode_lr, ode_losstol, joint_ode_lr, joint_losstol) must match the dt scale set by minmax.
+  minmax_3Dbin (dt_max = the Phantom step): lr ~3e-4, eps 1e-8. minmax_1D (Phantom dt normalises to ~2.55e-6): the
+  gradients of g are ~1e-10, below Adam's default eps, so eps 1e-15 and lr ~3.
+- Joint stage: an AE lr of 3e-4 (the CSE recipe) wrecks the pretrained AE + ODE (rollout window MSE x7-50 worse within
+  ~100 steps, also with windows mixed across models). With AE lr <= 1e-5 nothing breaks, but no gain was measurable in
+  500 steps either: the validation error is set by the AE's generalisation, not by the ODE.
+- Most of the 'abs' training loss comes from the first window of every trace (the jump from the initial abundances),
+  which the model does not learn; a flat-looking total loss does not mean nothing is learned.
+- The data are parsed once and kept in memory (~2-3 GB for 40+9 Phantom traces); no DataLoader workers are used.
+
+@Claude (as you can tell by the yapping)
+TODO: check check check
+TODO: trust claude less
+'''
+import os
+import sys
+import json
+import argparse
+import datetime
+from pathlib import Path
+from time import time
+
+## work from the repo root: imports are src.mace.*, data paths use Path.cwd()
+ROOT = Path(__file__).resolve().parent
+os.chdir(ROOT)
+sys.path.insert(0, str(ROOT))
+
+import matplotlib
+matplotlib.use('Agg')                       ## no display on compute nodes; set before src.mace imports pyplot
+import matplotlib.pyplot    as plt
+import torch
+
+import src.mace.dataset     as ds
+import src.mace.train       as train
+import src.mace.test        as test
+import src.mace.load        as load
+import src.mace.mace        as mace
+import src.mace.loss        as loss
+import src.mace.utils       as utils
+from src.mace.meta          import Meta
+
+
+STAGES = ('ae', 'ode', 'joint')
+
+
+def parse_args():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--input',  default='routine', help='input/<input>.in, or a path to an .in file')
+    ap.add_argument('--name',   default=None, help='output dir model/<name> (default pout_tests/<date>_<time>[_<jobid>])')
+    ap.add_argument('--init',   default=None, help='model dir whose nn/nn.pt initialises the weights (same architecture)')
+    ap.add_argument('--stages', default=None, help='comma-separated subset of the stages in the input file (default: all of them)')
+    ap.add_argument('--threads', type=int, default=None, help='torch threads (default $SLURM_CPUS_PER_TASK or all cores)')
+    ap.add_argument('--seed',   type=int, default=None, help='torch seed (default: seed of the input file; the data split always uses it)')
+    ap.add_argument('--no-test', action='store_true', help='skip the Eq. 23 rollout test on the validation models')
+    return ap.parse_args()
+
+class MemoryLoader:
+    '''
+    Stand-in for the DataLoader that train.train expects: yields (n, p, dt) of one 1D model with a batch dimension of 1.
+    The models are parsed once; shuffle=True gives a new model order every pass.
+    '''
+    def __init__(self, dataset:ds.ChemData, shuffle:bool):
+        self.items   = [dataset[i] for i in range(len(dataset))]
+        self.shuffle = shuffle
+
+    def __len__(self):
+        return len(self.items)
+
+    def __iter__(self):
+        order = torch.randperm(len(self.items)).tolist() if self.shuffle else range(len(self.items))
+        for i in order:
+            n, p, dt = self.items[i]
+            yield n[None], p[None], dt[None]
+
+    def rows(self) -> tuple[torch.Tensor, torch.Tensor]:
+        '''All (n[i], p[i]) rows, as train.stack_rows, without parsing again.'''
+        return torch.cat([n[:-1] for n, _, _ in self.items]), torch.cat([p for _, p, _ in self.items])
+
+    def nb_batches(self, nb_evol:int, batch_size:int) -> int:
+        '''Optimiser steps per epoch of train.run_epoch: ceil(#windows / batch_size) per model, #windows = N - nb_evol.'''
+        return sum(-(-(n.shape[0] - nb_evol) // batch_size) for n, _, _ in self.items)
+
+
+def cosine(optimiser, total_steps:int, min_frac:float):
+    '''Cosine decay of every param group from its lr to min_frac * lr over total_steps (flat afterwards).'''
+    import math
+    return torch.optim.lr_scheduler.LambdaLR(optimiser,
+        lambda s: min_frac + (1 - min_frac) * 0.5 * (1 + math.cos(math.pi * min(s, total_steps) / total_steps)))
+
+
+def run_stage(stage, model, train_loader, valid_loader, train_loss, valid_loss, optimiser, scheduler,
+              nb_epochs, nb_evol, batch_size, path):
+    '''train.train one epoch at a time, so weights and losses are on disk after every epoch (walltime limits).'''
+    exit_code, tic = 0, time()
+    for epoch in range(nb_epochs):
+        exit_code += train.train(model, train_loader, valid_loader, train_loss, valid_loss,
+                                 optimiser=optimiser, scheduler=scheduler,
+                                 nb_epochs=1, nb_evol=nb_evol, batch_size=batch_size, print_every=0)
+        report(stage, epoch, nb_epochs, train_loss, valid_loss, optimiser, tic, exit_code)
+        checkpoint(stage, model, train_loss, valid_loss, path)
+    return exit_code
+
+
+def report(stage, epoch, nb_epochs, train_loss, valid_loss, optimiser, tic, exit_code=None):
+    lrs   = ', '.join(f'{g["lr"]:.1e}' for g in optimiser.param_groups)
+    fails = '' if exit_code is None else f' | failed solves {exit_code}'
+    print(f'[{stage}] epoch {epoch+1}/{nb_epochs}: train {train_loss.getTotHistory()[-1]:.3e} | '
+          f'valid {valid_loss.getTotHistory()[-1]:.3e} | lr {lrs}{fails} | {time()-tic:.0f} s', flush=True)
+
+
+def checkpoint(stage, model, train_loss, valid_loss, path):
+    torch.save(model.state_dict(), f'{path}/nn/nn.pt')
+    train_loss.save(f'{path}/losses/{stage}/train')
+    valid_loss.save(f'{path}/losses/{stage}/valid')
+
+
+def main():
+    args = parse_args()
+
+    ## meta (no name argument: Meta(infile, name) appends to the .in file)
+    infile = Path(args.input) if Path(args.input).is_file() else ROOT / 'input' / f'{args.input}.in'
+    meta = Meta(infile=str(infile))
+    if not set(meta.stages) <= set(STAGES):
+        raise ValueError(f'Unknown stage in {infile}: stages = {meta.stages}, expected a subset of {STAGES}')
+    stages = meta.stages
+    if args.stages is not None:
+        stages = [s.strip() for s in args.stages.split(',') if s.strip()]
+        if not set(stages) <= set(meta.stages):
+            raise ValueError(f'--stages {args.stages} is not a subset of the stages in {infile}: {meta.stages}')
+    stages = [s for s in STAGES if s in stages]
+    if not stages:
+        raise ValueError(f'No stages to run: set stages in {infile} (e.g. stages = ae_ode_joint)')
+    meta.stages = stages            ## meta.json records the stages that ran
+
+    threads = args.threads or int(os.environ.get('SLURM_CPUS_PER_TASK', 0)) or os.cpu_count()
+    torch.set_num_threads(threads)
+
+    ## output dir
+    if args.name is None:
+        job  = os.environ.get('SLURM_JOB_ID')
+        args.name = 'pout_tests/' + datetime.datetime.now().strftime('%Y%m%d_%H%M%S') + (f'_{job}' if job else '')
+    path = str(ROOT / 'model' / args.name)
+    for d in ('', '/nn', '/figs'):
+        utils.makeOutputDir(path + d)
+
+    meta.name = args.name
+    meta.print()
+    meta.makeMeta(path)
+    with open(f'{path}/run_args.json', 'w') as f:
+        json.dump(vars(args) | {'threads': threads, 'stages': stages}, f, indent=4)
+    print(f'Output: {path} | torch threads: {threads} | stages: {stages}', flush=True)
+
+    ## model
+    torch.manual_seed(meta.seed if args.seed is None else args.seed)
+    model = mace.MACE(meta.n_dim, meta.p_dim, meta.z_dim, 
+                      ae_type=meta.ae_type, p_in=meta.p_in, p_out=meta.p_out,
+                      ode_type=meta.ode_type, atol=meta.atol, rtol=meta.rtol, odescale=meta.odescale)
+    if args.init:
+        load.overwrite_weights(model, args.init)
+        print(f'Initial weights from {args.init}/nn/nn.pt', flush=True)
+    print(f'The model has {utils.count_parameters(model)} trainable parameters', flush=True)
+
+    ## data, parsed once
+    tic = time()
+    if meta.use_cache:
+        traindata, validdata, _, _ = ds.get_binary_cache(meta.cache_dir, meta=meta, batch_size=1, kwargs={}, verbose=False)
+    else:
+        traindata, validdata, _, _ = ds.get_data(meta=meta, batch_size=1, kwargs={}, verbose=False)
+    train_loader = MemoryLoader(traindata, shuffle=True)
+    valid_loader = MemoryLoader(validdata, shuffle=False)
+    print(f'Loaded {len(train_loader)} train / {len(valid_loader)} valid models in {time()-tic:.0f} s', flush=True)
+
+    losses, exit_code = {}, 0
+
+    ## ---- stage ae: autoencoder only ----
+    if 'ae' in stages:
+        train_rows, valid_rows = train_loader.rows(), valid_loader.rows()
+        trainloss, validloss = loss.setup_loss(meta.ae_losswgts), loss.setup_loss(meta.ae_losswgts)
+        model.freeze()
+        opt = torch.optim.Adam(model.parameters(), lr=meta.ae_lr)
+        steps = -(-len(train_rows[0]) // meta.ae_batch)
+        sch = cosine(opt, meta.ae_epochs * steps, meta.ae_lr_decay)
+        print(f'[ae] {len(train_rows[0])} rows, {steps} steps per epoch', flush=True)
+        tic = time()
+        for epoch in range(meta.ae_epochs):
+            train.train_ae(model, train_rows, valid_rows, trainloss, validloss, optimiser=opt,
+                           nb_epochs=1, batch_size=meta.ae_batch, scheduler=sch, print_every=0)
+            report('ae', epoch, meta.ae_epochs, trainloss, validloss, opt, tic)
+            if (epoch + 1) % 10 == 0 or epoch + 1 == meta.ae_epochs:
+                checkpoint('ae', model, trainloss, validloss, path)
+        torch.save(model.state_dict(), f'{path}/nn/nn_ae.pt')
+        losses['ae'] = (trainloss, validloss)
+        del train_rows, valid_rows
+
+    ## ---- stage ode: g only, AE frozen ----
+    if 'ode' in stages:
+        trainloss, validloss = loss.setup_loss(meta.ode_losswgts), loss.setup_loss(meta.ode_losswgts)
+        model.freeze(encoder=True, decoder=True)
+        opt = torch.optim.Adam(model.g.parameters(), lr=meta.ode_lr, eps=meta.ode_losstol)
+        steps = train_loader.nb_batches(meta.ode_evol, meta.ode_batch)
+        sch = cosine(opt, meta.ode_epochs * steps, meta.ode_lr_decay)
+        print(f'[ode] {steps} steps per epoch', flush=True)
+        exit_code += run_stage('ode', model, train_loader, valid_loader, trainloss, validloss, opt, sch,
+                               meta.ode_epochs, meta.ode_evol, meta.ode_batch, path)
+        torch.save(model.state_dict(), f'{path}/nn/nn_ode.pt')
+        losses['ode'] = (trainloss, validloss)
+
+    ## ---- stage joint: everything; g keeps its own lr and eps ----
+    if 'joint' in stages:
+        trainloss, validloss = loss.setup_loss(meta.joint_losswgts), loss.setup_loss(meta.joint_losswgts)
+        model.freeze()
+        opt = torch.optim.Adam([
+            {'params': list(model.encoder.parameters()) + list(model.decoder.parameters()), 'lr': meta.joint_ae_lr},
+            {'params': model.g.parameters(), 'lr': meta.joint_ode_lr, 'eps': meta.joint_losstol}])
+        steps = train_loader.nb_batches(meta.joint_evol, meta.joint_batch)
+        sch = cosine(opt, meta.joint_epochs * steps, meta.joint_lr_decay)
+        print(f'[joint] nb_evol {meta.joint_evol}, {steps} steps per epoch', flush=True)
+        exit_code += run_stage('joint', model, train_loader, valid_loader, trainloss, validloss, opt, sch,
+                               meta.joint_epochs, meta.joint_evol, meta.joint_batch, path)
+        torch.save(model.state_dict(), f'{path}/nn/nn_joint.pt')
+        losses['joint'] = (trainloss, validloss)
+
+    torch.save(model.state_dict(), f'{path}/nn/nn.pt')
+    meta.updateMeta(exit_code=exit_code)
+
+    ## loss figure, one panel per stage
+    if losses:
+        fig, axes = plt.subplots(len(losses), 1, figsize=(8, 3.5 * len(losses)), squeeze=False)
+        for ax, (stage, (tl, vl)) in zip(axes[:, 0], losses.items()):
+            loss.plot({'train': tl, 'valid': vl}, ax=ax)
+            ax.set_title(stage)
+        fig.tight_layout()
+        fig.savefig(f'{path}/figs/loss.png', dpi=150)
+        plt.close(fig)
+
+    ## Eq. 23 on the validation models: AE reconstruction (idn) and full autoregressive rollout (evol)
+    if not args.no_test:
+        tic = time()
+        errors, times = test.testModel(model, valid_loader)
+        meta.updateMeta(test_errors={k + '_valid': v for k, v in errors.items()}, test_times=times)
+        print(f'Valid Eq. 23: idn {errors["idn"]:.2f} | evol {errors["evol"]:.2f} ({time()-tic:.0f} s)', flush=True)
+
+    print(f'Done: {path}', flush=True)
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,63 @@
+## MACE input v2.2: Phantom traces (data/phantom_test, 49 traces on the native 5.02e6 s grid; phantom_smooth is for debugging only)
+## minmax_3Dbin sets dt_max to the Phantom step, so every normalised dt = dt_fract = 0.221. The data then need a slow g
+## (|dz/dt| ~ 4e-3 in the transient, 3.5e-4 in the tail): small init (odescale), small lr and the default Adam eps.
+## Sources (CLAUDE.md): "minmax_3Dbin crash" for the ODE stage (2026-12-03), "Phantom training study" and run_pout.py for AE and joint.
+## Caveat: full-trace rollouts on the native grid froze in phantom_model_1 ("Phantom rollout failure"). These settings fix
+## the training scale, not that.
+## Comments: a whole-line comment starts with a separate '##' token. Inline comments use a single '#',
+## because a line that contains a separate '##' token is skipped entirely.
+
+## ARCHITECTURE
+n_dim       = 468
+p_dim       = 4
+z_dim       = 8
+ae_type     = simple
+p_out       = true      # decoder also reconstructs p, needed for the pidn loss
+atol        = 1e-5      # tolerances of the shipped model
+rtol        = 1e-2
+odescale    = 1e-2      # C/A/B ~ odescale * N(0,1). 1e-3 trained equally well. N(0,1) is ~1 000x too fast: every batch fails
+
+## DATA
+stages      = ae_ode_joint
+paths       = paths_phantom_test.txt
+minmax      = minmax_3Dbin.json
+data_type   = Phantom
+nb_train    = 40
+nb_valid    = 9
+nb_test     = 0
+seed        = 1         # not the seed-0 split of phantom_model_1 / 20261203_151007_179474: 7 of these 9 valid traces were their training traces
+use_cache   = true
+cache_dir   = cache/phantom_test     # same 49 traces, same order as paths_phantom_test.txt
+cache_redo  = false
+
+## AE STAGE: encoder + decoder only, (n, p) rows shuffled over all traces
+ae_lr       = 1e-3
+ae_lr_decay = 1e-2      # cosine to 1e-5
+ae_epochs   = 300
+ae_batch    = 64
+ae_losstype = idn_pidn
+ae_idn      = 1
+ae_pidn     = 0.1       # pidn >= 1 costs idn accuracy and gains nothing
+
+## ODE STAGE: g only, AE frozen
+ode_evol     = 4
+ode_lr       = 3e-4     # best of 3e-5 / 3e-4 / 3e-3 (window MSE 3.5e-6 vs persistence 7.6e-6 after 500 steps)
+ode_lr_decay = 1e-2     # cosine to 3e-6
+ode_epochs   = 1        # ~10 000 steps on 40 traces
+ode_batch    = 32
+ode_losstol  = 1e-8     # default Adam eps is enough with this dt scale
+ode_losstype = abs      # idn is constant while the AE is frozen
+ode_abs      = 1
+
+## JOINT STAGE: everything
+joint_evol     = 16
+joint_ae_lr    = 1e-5   # 3e-4 wrecked the pretrained AE within ~100 steps; 1e-5 is safe
+joint_ode_lr   = 3e-5   # untested guess: 1/10 of ode_lr for fine-tuning
+joint_lr_decay = 1e-2   # cosine to 1 % of both lrs
+joint_epochs   = 2
+joint_batch    = 32
+joint_losstol  = 1e-8
+joint_losstype = abs_idn_pidn
+joint_abs      = 1
+joint_idn      = 1
+joint_pidn     = 0.1

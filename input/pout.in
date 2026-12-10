@@ -1,0 +1,33 @@
+## MODEL INPUT
+n_dim       = 468
+p_dim       = 4
+z_dim       = 8 # genuinely does not matter T_T
+
+ae_type     = simple
+p_out       = true
+atol        = 1e-5
+rtol        = 1e-2
+
+## DATASET INPUT
+paths       = paths_example.txt
+minmax      = minmax_1D.json
+data_type   = 1DCSE
+nb_train    = 10
+nb_valid    = 3
+nb_test     = 0
+seed        = 0
+use_cache   = false
+
+## TRAINING INPUT
+stages      = ae
+ae_lr       = 1.e-3
+ae_lr_decay = 1e-2 # cosine to 1e-5
+ae_epochs   = 300
+ae_batch    = 64
+
+## LOSS INPUT
+ae_losstype = idn_pidn
+ae_idn      = 1.
+ae_pidn     = .1 # nothing matters istg
+
+## RESULTS

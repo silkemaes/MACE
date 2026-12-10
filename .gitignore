@@ -6,9 +6,16 @@
 !train.py
 !data/
 !docs/
+
+# Inputs
 !input
 !input/example.in
 !input/example_v2.in
+!input/example_v2.2.in
+!input/pout.in
+!input/routine.in
+!input/example_v2.2_gnn.in
+
 !MACE_fortran
 !src
 !load&test.ipynb
@@ -18,8 +25,9 @@
 !paper.md
 !README.md
 !requirements.txt
-!routine.ipynb
 !routine_v2.ipynb
+!routine_pout.ipynb
+!run_pout.py
 !train.py
 !test.py
 
@@ -31,6 +39,8 @@
 # MACE rework: converted v2 weights
 !model/example_weights_v2/
 !model/example_weights_v2/**
+# Routine: example folder
+!model/routine/
 
 # MACE rework: tests
 !test_loss.ipynb
