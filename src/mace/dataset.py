@@ -213,7 +213,7 @@ class CSEmod(ChemModel):
         self.path = os.path.join(path, '')
         self.name = os.path.basename(os.path.normpath(path))
         self.inp_path = self.path + 'input.txt'
-        
+
         if not os.path.exists(self.inp_path):
                     raise FileNotFoundError(f'input.txt not found in {self.path}')
         elif not os.path.exists(self.path + 'csfrac_smooth.out'):
@@ -285,7 +285,6 @@ class CSEmod(ChemModel):
                          skiprows=4,
                          usecols=(0, 1, 2, 3, 4))
         return arr[:,0], arr[:,1], arr[:,2], arr[:,3], arr[:,4]
-        
     
     def get_n_spec(self, spec):
         '''
@@ -303,21 +302,6 @@ class CSEmod(ChemModel):
         '''
         return self.v
 
-    def get_input(self):
-        print('-------------------')
-        print('Input of test model')
-        print('-------------------')
-        print('Mdot [Msol/yr]:      ', self.Mdot)
-        print('v [km/s]:            ', self.v / 1e5)
-        print('Density proxi Mdot/v:', self.Mdot / self.v)
-        print('')
-        print('Temp at 1e16 cm [K]: ',
-              np.round(utils.temp(self.Tstar, self.eps, 1e16), 2))
-        print('Tstar:               ', self.Tstar)
-        print('eps:                 ', self.eps)
-        print('-------------------\n')
-
-        return self.Mdot, self.v, self.Tstar, self.eps
 
 
 ##--------------------- Phantom+krome models -------------------- ###
