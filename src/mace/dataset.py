@@ -178,6 +178,8 @@ class CSEdata(ChemData):
     '''
     def find_paths(self, loc, meta):
         # atleast_1d to ensure path is an array (loadtxt returns an array scalar (0D array) if only one path) 
+        if not os.path.exists(loc + 'data/' + meta.paths):
+            raise FileNotFoundError(f'{loc}data/{meta.paths} not found')
         return np.atleast_1d(np.loadtxt(loc + 'data/' + meta.paths, dtype=str))
     
     def load_model(self, path):
@@ -365,6 +367,8 @@ class PhantomData(ChemData):
     Class to initialise train with data from phantom+Krome models split in 0D models.
     '''
     def find_paths(self, loc, meta):
+        if not os.path.exists(loc + 'data/' + meta.paths):
+            raise FileNotFoundError(f'{loc}data/{meta.paths} not found')
         # atleast_1d to ensure path is an array (loadtxt returns an array scalar (0D array) if only one path) 
         dirs = np.atleast_1d(np.loadtxt(loc + 'data/' + meta.paths, dtype=str))
         return np.array([os.path.join(d, f) for d in dirs for f in sorted(os.listdir(d))])
