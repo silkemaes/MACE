@@ -130,6 +130,8 @@ class ChemData(Dataset):
         '''
         Set min and max values for normalisation
         '''
+        if not os.path.exists(file):
+            raise FileNotFoundError(f'Minmax file {file} not found.')
         ## These values are the results from a search through the full dataset; see 'minmax.json' file
         with open(file, 'r') as f:
             mm = json.load(f)
