@@ -348,6 +348,8 @@ class Phantommod(ChemModel):
         Read data text file of output abundances of phantom+krome models.
         The data is stored in a numpy array.
         '''
+        if not os.path.exists(self.path):
+            raise FileNotFoundError(f'{self.path} not found')
         data = []
         with open(self.path, 'r') as f:
             for line in f:
@@ -355,7 +357,7 @@ class Phantommod(ChemModel):
                     try:
                         data.append([float(_) for _ in line.strip().split()])
                     except ValueError:
-                        print(f'Error: could not convert line to float: {line.strip()} in file {self.path}')
+                        raise ValueError(f'Error: could not convert line to float: {line.strip()} in file {self.path}')
         return np.array(data)
 
 class PhantomData(ChemData):
