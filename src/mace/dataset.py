@@ -290,6 +290,8 @@ class CSEmod(ChemModel):
         '''
         Return the abundance of a specific species of the 1D model.
         '''
+        if spec not in specs_dict:
+            raise ValueError(f"Unknown species {spec}")
         i = specs_dict[spec]
         n = self.get_n()
         if n is not None:
